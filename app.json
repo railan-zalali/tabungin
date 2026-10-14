@@ -19,6 +19,12 @@
       },
       "package": "com.tabungin.app"
     },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/icon.png",
+      "name": "Tabungin"
+    },
     "plugins": [
       "expo-sqlite",
       "expo-font",

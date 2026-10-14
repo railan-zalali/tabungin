@@ -1,7 +1,7 @@
 // Query database untuk autentikasi pengguna — auth via Supabase Auth (aman)
 // Catatan: Password hashing lokal (SHA-256 + static salt) telah dihapus karena tidak aman.
 // Semua autentikasi ditangani oleh Supabase Auth yang menggunakan bcrypt + per-user salt.
-import * as SecureStore from 'expo-secure-store';
+import { sessionSetItem, sessionGetItem, sessionDeleteItem } from '../lib/sessionStorage';
 import { supabase } from '../lib/supabase';
 import { clearAllData } from './schema';
 
@@ -44,12 +44,12 @@ export async function deleteUserAccount(): Promise<void> {
 }
 
 export async function saveSession(user: UserRecord): Promise<void> {
-    await SecureStore.setItemAsync(SECURE_SESSION_KEY, JSON.stringify(user));
+    await sessionSetItem(SECURE_SESSION_KEY, JSON.stringify(user));
 }
 
 export async function loadSession(): Promise<UserRecord | null> {
     try {
-        const raw = await SecureStore.getItemAsync(SECURE_SESSION_KEY);
+        const raw = await sessionGetItem(SECURE_SESSION_KEY);
         if (!raw) return null;
         return JSON.parse(raw) as UserRecord;
     } catch {
@@ -58,5 +58,5 @@ export async function loadSession(): Promise<UserRecord | null> {
 }
 
 export async function clearSession(): Promise<void> {
-    await SecureStore.deleteItemAsync(SECURE_SESSION_KEY);
+    await sessionDeleteItem(SECURE_SESSION_KEY);
 }

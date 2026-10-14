@@ -20,7 +20,7 @@ import { useTheme } from '../../store/useThemeStore';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useProfileStore } from '../../store/useProfileStore';
 import { useNotificationStore } from '../../store/useNotificationStore';
-import { useReducedMotion } from '../../motion';
+import { useReducedMotion, MotionTokens } from '../../motion';
 import { HapticPattern } from '../../utils/hapticPatterns';
 import Constants from 'expo-constants';
 
@@ -54,11 +54,13 @@ export function ContextSheet({
     const tap = (fn?: () => void) => () => {
         if (hapticEnabled) HapticPattern.tap();
         onClose();
-        // Tutup dulu, baru pindah —，避免 sheet masih terbuka saat transisi.
-        if (fn) setTimeout(fn, 120);
+        // Tutup dulu, baru pindah — sheet masih terbuka saat transisi.
+        if (fn) setTimeout(fn, MotionTokens.duration.fast);
     };
 
-    const entrance = reducedMotion ? FadeIn.duration(120) : SlideInDown.duration(240).springify().damping(18);
+    const entrance = reducedMotion
+        ? FadeIn.duration(MotionTokens.duration.fast)
+        : SlideInDown.duration(MotionTokens.duration.normal).springify().damping(18);
 
     const rows: {
         key: string;

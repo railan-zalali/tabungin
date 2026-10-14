@@ -1,5 +1,6 @@
 // Recurring Transactions Queries
 import { getInitializedDatabase } from './schema';
+import { runInTransaction } from './transaction';
 import { supabase } from '../lib/supabase';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -297,7 +298,7 @@ export async function syncRemoteRecurringTransactions(userId: string): Promise<v
 
   const db = await getInitializedDatabase();
   try {
-    await db.withTransactionAsync(async () => {
+    await runInTransaction(db, async () => {
       for (const tx of (data ?? [])) {
         const existing = await db.getFirstAsync<{ sync_status: string }>(
           'SELECT sync_status FROM recurring_transactions WHERE id = ?',

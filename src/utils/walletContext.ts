@@ -9,6 +9,18 @@ export interface WalletContextMeta {
     tone: WalletContextTone;
 }
 
+/**
+ * Dompet default untuk pencatatan: yang bertanda `is_default`, fallback ke
+ * dompet pertama. Konvensi yang sama dipakai AddTransactionScreen dan
+ * AddSavingGoalScreen — helper ini menyatukannya agar jalur cepat
+ * (QuickAddSheet, command bar) tidak menyimpang (PRD TX-1).
+ */
+export function resolveDefaultWalletId(
+    wallets: Array<{ id: string; is_default?: boolean | number | null }>
+): string {
+    return wallets.find((w) => Boolean(w.is_default))?.id ?? wallets[0]?.id ?? '';
+}
+
 export function resolveWalletContextMeta(wallet: Wallet | null | undefined, activeProfileId?: string | null): WalletContextMeta {
     if (!wallet) {
         return {

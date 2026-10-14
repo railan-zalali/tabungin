@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { FontFamily, FontSize } from '../constants/typography';
 import { useAuthStore } from '../store/useAuthStore';
 import { useProfileStore } from '../store/useProfileStore';
 import { useTheme } from '../store/useThemeStore';
@@ -228,13 +229,14 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
             paddingHorizontal: 24,
         },
         loadingTitle: {
-            fontSize: 30,
-            fontWeight: '700',
+            fontSize: FontSize.display,
+            fontFamily: FontFamily.heading,
             color: colors.textPrimary,
             letterSpacing: -0.6,
         },
         loadingSubtitle: {
-            fontSize: 14,
+            fontSize: FontSize.body,
+            fontFamily: FontFamily.body,
             color: colors.textSecondary,
             textAlign: 'center',
             marginTop: 8,
@@ -249,14 +251,17 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
             justifyContent: 'center',
         },
         unlockButton: {
+            minHeight: 48,
+            alignItems: 'center',
+            justifyContent: 'center',
             paddingHorizontal: 24,
             paddingVertical: 14,
             borderRadius: 16,
         },
         unlockButtonText: {
             color: colors.textInverse,
-            fontSize: 16,
-            fontWeight: '600',
+            fontSize: FontSize.body,
+            fontFamily: FontFamily.bodyBold,
         },
         lockEscape: {
             marginTop: 20,

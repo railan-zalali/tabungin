@@ -20,6 +20,7 @@ import { calculateStreak, type StreakResult } from '../utils/streakCalculator';
 import { useWalletStore } from './useWalletStore';
 import { useProfileStore } from './useProfileStore';
 import { useAuthStore } from './useAuthStore';
+import { registerDependentReloader } from './dependentReloaders';
 import { supabase } from '../lib/supabase';
 import { handleRealtimePayload, syncDatabase } from '../database/sync';
 import { RealtimeChannel } from '@supabase/supabase-js';
@@ -151,7 +152,9 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
         await get().loadRecent();
         await get().refreshSummary();
         await get().loadStreak();
-        // Refresh saldo wallet (jika ada perubahan wallet atau amount - TODO: handle complex logic)
+        // Saldo wallet dihitung ulang dari query (revert dompet lama + apply
+        // dompet/amount baru sudah ditangani di `updateTransaction`), lalu
+        // daftar wallet dimuat ulang agar angka di UI konsisten (TX-5).
         await useWalletStore.getState().loadWallets();
         syncDatabase().catch(console.error);
     },
@@ -241,3 +244,10 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
         }
     }
 }));
+
+// Daftarkan reload ke registry ganti-profil (satu arah, tanpa impor siklik).
+// Urutan panggilan sama seperti sebelumnya: daftar + terbaru + ringkasan.
+registerDependentReloader('transactions', async () => {
+    const state = useTransactionStore.getState();
+    await Promise.all([state.loadTransactions(), state.loadRecent(), state.refreshSummary()]);
+});

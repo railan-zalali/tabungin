@@ -1,5 +1,6 @@
 import { supabase } from "../lib/supabase";
 import { getInitializedDatabase } from "./schema";
+import { runInTransaction } from "./transaction";
 import type { WalletMember } from "./walletQueries";
 import { fetchWalletMembers, removeWalletMember } from "./walletQueries";
 import { v4 as uuidv4 } from "uuid";
@@ -130,7 +131,7 @@ async function upsertLocalWalletMember(member: RemoteWalletMember): Promise<void
 async function replaceLocalWalletMembers(walletId: string, members: RemoteWalletMember[]): Promise<void> {
   const db = await getInitializedDatabase();
 
-  await db.withTransactionAsync(async () => {
+  await runInTransaction(db, async () => {
     await db.runAsync(
       "DELETE FROM wallet_members WHERE wallet_id = ? AND sync_status = 'synced'",
       [walletId],
@@ -163,7 +164,7 @@ async function replaceLocalWalletMembersForWallets(
 
   const db = await getInitializedDatabase();
 
-  await db.withTransactionAsync(async () => {
+  await runInTransaction(db, async () => {
     for (const walletId of walletIds) {
       await db.runAsync(
         "DELETE FROM wallet_members WHERE wallet_id = ? AND sync_status = 'synced'",
@@ -228,7 +229,7 @@ async function upsertLocalTransactions(transactions: RemoteTransaction[]): Promi
 
   const db = await getInitializedDatabase();
 
-  await db.withTransactionAsync(async () => {
+  await runInTransaction(db, async () => {
     for (const transaction of transactions) {
       await db.runAsync(
         `INSERT OR REPLACE INTO transactions (
@@ -256,7 +257,7 @@ async function upsertLocalBudgets(budgets: RemoteBudget[]): Promise<void> {
 
   const db = await getInitializedDatabase();
 
-  await db.withTransactionAsync(async () => {
+  await runInTransaction(db, async () => {
     for (const budget of budgets) {
       await db.runAsync(
         `INSERT OR REPLACE INTO budgets (
@@ -283,7 +284,7 @@ async function upsertLocalSavingGoals(goals: RemoteSavingGoal[]): Promise<void> 
 
   const db = await getInitializedDatabase();
 
-  await db.withTransactionAsync(async () => {
+  await runInTransaction(db, async () => {
     for (const goal of goals) {
       await db.runAsync(
         `INSERT OR REPLACE INTO saving_goals (
@@ -321,7 +322,7 @@ async function upsertLocalSavingLogs(logs: RemoteSavingLog[]): Promise<void> {
 
   const db = await getInitializedDatabase();
 
-  await db.withTransactionAsync(async () => {
+  await runInTransaction(db, async () => {
     for (const log of logs) {
       await db.runAsync(
         `INSERT OR REPLACE INTO saving_logs (
@@ -517,6 +518,10 @@ export async function inviteWalletMember(
     if (error.code === "23505") {
       throw new Error("Email ini sudah menjadi anggota dompet.");
     }
+    // 42501 = RLS menolak: bukan pemilik dompet ini atau sesi berakhir.
+    if (error.code === "42501") {
+      throw new Error("Hanya pemilik dompet yang bisa mengundang. Silakan login kembali bila Anda pemiliknya.");
+    }
     throw error;
   }
 
@@ -540,6 +545,27 @@ export async function inviteWalletMember(
   return mapLocalWalletMember(member);
 }
 
+/**
+ * Hasil RPC `accept_wallet_invite` yang sudah dinormalisasi.
+ * Dipisah murni agar bisa diuji tanpa client Supabase.
+ */
+export interface AcceptInviteResult {
+  alreadyMember: boolean;
+  member: RemoteWalletMember;
+}
+
+export function parseAcceptInviteResult(data: unknown): AcceptInviteResult {
+  const payload = data as { alreadyMember?: unknown; member?: unknown } | null;
+  if (!payload || typeof payload !== 'object') {
+    throw new Error('Gagal memuat status anggota dompet.');
+  }
+  const member = payload.member as RemoteWalletMember | undefined;
+  if (!member || typeof member.id !== 'string' || typeof member.wallet_id !== 'string') {
+    throw new Error('Gagal memuat status anggota dompet.');
+  }
+  return { alreadyMember: payload.alreadyMember === true, member };
+}
+
 export async function joinWalletByInvite(walletId: string): Promise<{
   alreadyMember: boolean;
   wallet: RemoteWallet;
@@ -554,67 +580,16 @@ export async function joinWalletByInvite(walletId: string): Promise<{
     throw new Error("Silakan login kembali.");
   }
 
-  const timestamp = Date.now();
+  // WAL-2: gabung via RPC, BUKAN insert/update langsung. RLS hanya memberi
+  // akses ke pemilik/anggota aktif, jadi self-join langsung selalu 42501.
+  // RPC memvalidasi di server: penelepon hanya bisa mengaktifkan DIRINYA.
+  const { data, error } = await supabase.rpc('accept_wallet_invite', {
+    p_wallet_id: walletId,
+  });
 
-  const { data: memberRows, error: memberLookupError } = await supabase
-    .from("wallet_members")
-    .select("*")
-    .eq("wallet_id", walletId);
-
-  if (memberLookupError) {
-    throw memberLookupError;
-  }
-
-  const existingMember = ((memberRows ?? []) as RemoteWalletMember[]).find(
-    (member) => normalizeEmail(member.user_email) === userEmail,
-  );
-
-  let remoteMember: RemoteWalletMember;
-  let alreadyMember = false;
-
-  if (existingMember?.status === "active") {
-    remoteMember = existingMember;
-    alreadyMember = true;
-  } else if (existingMember) {
-    const { data, error } = await supabase
-      .from("wallet_members")
-      .update({
-        status: "active",
-        updated_at: timestamp,
-      })
-      .eq("id", existingMember.id)
-      .select("*")
-      .single();
-
-    if (error) {
-      throw error;
-    }
-
-    remoteMember = data as RemoteWalletMember;
-  } else {
-    const { data, error } = await supabase
-      .from("wallet_members")
-      .insert({
-        id: uuidv4(),
-        wallet_id: walletId,
-        user_email: userEmail,
-        role: "editor",
-        status: "active",
-        created_at: timestamp,
-        updated_at: timestamp,
-      })
-      .select("*")
-      .single();
-
-    if (error) {
-      if (error.code === "23505") {
-        alreadyMember = true;
-      } else {
-        throw error;
-      }
-    }
-
-    if (!data) {
+  if (error) {
+    if (error.code === "23505") {
+      // Balapan: baris dibuat di antara cek — perlakukan sebagai anggota.
       const refreshedMembers = await fetchWalletMembersForDisplay(walletId);
       const fallbackMember = refreshedMembers.find(
         (member) => normalizeEmail(member.user_email) === userEmail,
@@ -622,25 +597,27 @@ export async function joinWalletByInvite(walletId: string): Promise<{
       if (!fallbackMember) {
         throw new Error("Gagal memuat status anggota dompet.");
       }
-
-      await hydrateSharedWallet(walletId);
-
-      const db = await getInitializedDatabase();
-      const wallet = await db.getFirstAsync<RemoteWallet>("SELECT * FROM wallets WHERE id = ?", [walletId]);
-      if (!wallet) {
-        throw new Error("Gagal memuat dompet bersama.");
-      }
-
-      return {
-        alreadyMember,
-        wallet,
-        member: fallbackMember,
-      };
+      return finishJoin(walletId, true, { ...fallbackMember, updated_at: Date.now() });
     }
-
-    remoteMember = data as RemoteWalletMember;
+    if (error.message?.includes('not_authenticated')) {
+      throw new Error("Silakan login kembali.");
+    }
+    if (error.message?.includes('wallet_not_found')) {
+      throw new Error("Dompet tidak ditemukan.");
+    }
+    throw error;
   }
 
+  const { alreadyMember, member: remoteMember } = parseAcceptInviteResult(data);
+  return finishJoin(walletId, alreadyMember, remoteMember);
+}
+
+/** Hydrate lokal + kembalikan hasil gabung (dipakai semua jalur sukses join). */
+async function finishJoin(
+  walletId: string,
+  alreadyMember: boolean,
+  remoteMember: RemoteWalletMember,
+): Promise<{ alreadyMember: boolean; wallet: RemoteWallet; member: WalletMember }> {
   await hydrateSharedWallet(walletId);
   await upsertLocalWalletMember(remoteMember);
 

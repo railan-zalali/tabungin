@@ -229,6 +229,15 @@ export class FakeSqlite {
         return work();
     }
 
+    // Dipakai oleh `runInTransaction` (src/database/transaction.ts): BEGIN /
+    // COMMIT / ROLLBACK adalah no-op pada fake in-memory — tidak ada
+    // konkurensi nyata di test, jadi tidak ada yang perlu dikunci.
+    async execAsync(sql: string): Promise<void> {
+        const query = normalize(sql);
+        if (query === 'BEGIN' || query === 'COMMIT' || query === 'ROLLBACK') return;
+        throw new Error(`FakeSqlite: exec tak dikenal -> "${sql}"`);
+    }
+
     async runAsync(sql: string, params: Value[] = []): Promise<{ changes: number }> {
         const query = normalize(sql);
         let match: RegExpMatchArray | null;

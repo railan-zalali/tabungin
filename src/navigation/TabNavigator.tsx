@@ -209,7 +209,7 @@ function QuickAddCenterButton({ onPress }: { onPress: () => void }) {
                         },
                     ]}
                 >
-                    <MaterialCommunityIcons name="plus" size={28} color={colors.textInverse} />
+                    <MaterialCommunityIcons name="plus" size={28} color={colors.onPrimary} />
                 </TouchableOpacity>
             </Animated.View>
         </View>

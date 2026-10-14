@@ -23,6 +23,7 @@ import { ScreenShell } from '../../components/common/ScreenShell';
 import { BentoGrid } from '../../components/common/BentoGrid';
 import { CommandBar } from '../../components/common/CommandBar';
 import { ContextSheet } from '../../components/common/ContextSheet';
+import { QuickAddSheet } from '../../components/common/QuickAddSheet';
 import { HeroBentoTile } from '../../components/common/HeroBentoTile';
 import { RecentTransactionsBentoTile } from '../../components/common/RecentTransactionsBentoTile';
 import { SparklineBentoTile, type CashflowRange } from '../../components/bento/SparklineBentoTile';
@@ -45,7 +46,7 @@ import { MotionTokens } from '../../motion';
 export function DashboardScreen() {
     const navigation = useNavigation<DashboardNavigationProp>();
     const { colors } = useTheme();
-    const { contentBottomSpacing } = useScreenLayout();
+    const { contentBottomSpacing, stickyFooterSpacing } = useScreenLayout();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
 
     const user = useAuthStore((state) => state.user);
@@ -54,6 +55,14 @@ export function DashboardScreen() {
     const [refreshing, setRefreshing] = useState(false);
     const [contextOpen, setContextOpen] = useState(false);
     const [cashflowRange, setCashflowRange] = useState<CashflowRange>('30H');
+    // CMD-8: data awal sheet cepat dari command bar ("Lanjutan ›").
+    const [sheetOpen, setSheetOpen] = useState(false);
+    const [sheetInitial, setSheetInitial] = useState<{
+        amount?: number;
+        type?: 'income' | 'expense';
+        category?: string;
+        note?: string;
+    } | undefined>(undefined);
 
     const {
         recentTransactions,
@@ -135,6 +144,32 @@ export function DashboardScreen() {
         [navigation]
     );
 
+    // CMD-8: "Lanjutan ›" di command bar membuka sheet keypad dengan data
+    // hasil parse sudah terisi — bukan layar form penuh. Dari sheet, tombol
+    // "Lanjutan" yang sama membuka form penuh (TX-2, rantai utuh).
+    const openSheetFromCommand = useCallback(
+        (parsed: { amount: number; type: 'income' | 'expense'; category: string; description: string }) => {
+            setSheetInitial({
+                amount: parsed.amount,
+                type: parsed.type,
+                category: parsed.category,
+                note: parsed.description,
+            });
+            setSheetOpen(true);
+        },
+        []
+    );
+
+    const openFullForm = useCallback(
+        (initial: { amount: number; type: 'income' | 'expense'; category: string; note: string }) => {
+            navigation.navigate('Transactions', {
+                screen: 'AddTransaction',
+                params: initial,
+            });
+        },
+        [navigation]
+    );
+
     return (
         <ScreenShell topInset={false} bottomInset surfaceVariant="alt">
             <AppScreenHeader
@@ -184,6 +219,7 @@ export function DashboardScreen() {
 
             <ScrollView
                 showsVerticalScrollIndicator={false}
+                style={styles.scroll}
                 contentContainerStyle={[styles.content, { paddingBottom: contentBottomSpacing }]}
                 refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
                 keyboardShouldPersistTaps="handled"
@@ -258,21 +294,6 @@ export function DashboardScreen() {
                     />
                 </BentoGrid>
 
-                {/* CMD-1: command bar hanya di tab Beranda, di atas tab bar. */}
-                <CommandBar
-                    onAdvancedSubmit={(parsed) =>
-                        navigation.navigate('Transactions', {
-                            screen: 'AddTransaction',
-                            params: {
-                                type: parsed.type,
-                                amount: parsed.amount,
-                                category: parsed.category,
-                                note: parsed.description,
-                            },
-                        })
-                    }
-                />
-
                 {/* Loading anggaran/target ditampilkan lewat skeleton ubin
                     agar bentuk grid tetap stabil (PRD §8.5). */}
                 {(budgetLoading || savingLoading) && budgets.length === 0 && activeGoals.length === 0 ? (
@@ -281,15 +302,35 @@ export function DashboardScreen() {
                     </View>
                 ) : null}
             </ScrollView>
+
+            {/* CMD-1 / NAV-7: command bar sticky di atas tab bar — di luar
+                ScrollView agar selalu terlihat, tidak ikut scroll hilang. */}
+            <View style={[styles.stickyFooter, { paddingBottom: stickyFooterSpacing }]}>
+                <CommandBar onAdvancedSubmit={openSheetFromCommand} />
+            </View>
+
+            {/* CMD-8: sheet cepat dengan data terisi dari command bar. */}
+            <QuickAddSheet
+                visible={sheetOpen}
+                initial={sheetInitial}
+                onClose={() => setSheetOpen(false)}
+                onOpenAdvanced={openFullForm}
+            />
         </ScreenShell>
     );
 }
 
 const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     StyleSheet.create({
+        scroll: {
+            flex: 1,
+        },
         content: {
             paddingHorizontal: 20,
             gap: 14,
+        },
+        stickyFooter: {
+            paddingHorizontal: 0,
         },
         contextRow: {
             flexDirection: 'row',

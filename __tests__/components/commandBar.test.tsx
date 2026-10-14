@@ -130,4 +130,21 @@ describe('CommandBar (PRD §10.3)', () => {
         const { toJSON } = render(<CommandBar />);
         expect(toJSON()).not.toBeNull();
     });
+
+    it('tombol "Lanjutan" meneruskan hasil parse ke sheet (CMD-8)', async () => {
+        const onAdvancedSubmit = jest.fn();
+        const { getByLabelText, getByText, queryByText } = render(
+            <CommandBar onAdvancedSubmit={onAdvancedSubmit} />
+        );
+        fireEvent.changeText(getByLabelText('Catat cepat'), '28rb kopi');
+        // Preview di-debounce 150 ms; tombol "Lanjutan" muncul setelah parse.
+        await waitFor(() => expect(queryByText('Lanjutan ›')).not.toBeNull());
+        fireEvent.press(getByText('Lanjutan ›'));
+        expect(onAdvancedSubmit).toHaveBeenCalledWith({
+            amount: 28_000,
+            type: 'expense',
+            category: 'Makan & Minum',
+            description: 'Kopi',
+        });
+    });
 });

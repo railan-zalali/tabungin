@@ -1,4 +1,4 @@
-import { resolveWalletContextMeta } from '../../src/utils/walletContext';
+import { resolveWalletContextMeta, resolveDefaultWalletId } from '../../src/utils/walletContext';
 import type { Wallet } from '../../src/database/walletQueries';
 
 const baseWallet = {
@@ -41,5 +41,21 @@ describe('resolveWalletContextMeta', () => {
         expect(meta.tone).toBe('primary');
         expect(meta.icon).toBe('account-outline');
         expect(meta.label).toBe('Dompet personal');
+    });
+});
+
+describe('resolveDefaultWalletId (PRD TX-1)', () => {
+    const w = (id: string, is_default: number) => ({ id, is_default });
+
+    it('memilih dompet is_default walau bukan yang pertama', () => {
+        expect(resolveDefaultWalletId([w('a', 0), w('b', 1), w('c', 0)])).toBe('b');
+    });
+
+    it('fallback ke dompet pertama bila tak ada default', () => {
+        expect(resolveDefaultWalletId([w('a', 0), w('c', 0)])).toBe('a');
+    });
+
+    it('string kosong bila tidak ada dompet', () => {
+        expect(resolveDefaultWalletId([])).toBe('');
     });
 });

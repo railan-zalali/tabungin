@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
@@ -15,6 +15,7 @@ import { useInsights } from '../../hooks/useInsights';
 import { useCategoryStore } from '../../store/useCategoryStore';
 import { useTheme } from '../../store/useThemeStore';
 import { useTransactionStore } from '../../store/useTransactionStore';
+import { useWalletStore } from '../../store/useWalletStore';
 import { AppScreenHeader } from '../../components/common/AppScreenHeader';
 import { ContextBadge } from '../../components/common/ContextBadge';
 import { HeroSummaryCard } from '../../components/common/HeroSummaryCard';
@@ -23,6 +24,8 @@ import { ScreenShell } from '../../components/common/ScreenShell';
 import { SectionHeader } from '../../components/common/SectionHeader';
 import { SegmentedControl } from '../../components/common/SegmentedControl';
 import { EmptyState } from '../../components/common/EmptyState';
+import { CategoryDonut } from '../../components/charts/CategoryDonut';
+import { Sparkline } from '../../components/charts/Sparkline';
 
 type PeriodFilter = 'month' | '3months' | '6months' | 'year';
 
@@ -98,6 +101,8 @@ export function ReportScreen() {
     const navigation = useNavigation<ReportNavigationProp>();
     const { getCategorySummary, getMonthlyData } = useTransactionStore();
     const { categories, loadCategories } = useCategoryStore();
+    const { wallets } = useWalletStore();
+    const { width: windowWidth } = useWindowDimensions();
     const [period, setPeriod] = useState<PeriodFilter>('month');
     const [expenseCategories, setExpenseCategories] = useState<CategorySummary[]>([]);
     const [incomeCategories, setIncomeCategories] = useState<CategorySummary[]>([]);
@@ -137,6 +142,48 @@ export function ReportScreen() {
     const totalExpense = useMemo(() => expenseCategories.reduce((sum, item) => sum + item.total, 0), [expenseCategories]);
     const netBalance = totalIncome - totalExpense;
     const maxMonthly = Math.max(...monthlyData.map((item) => Math.max(item.totalIncome, item.totalExpense)), 1);
+
+    // RPT-2: donat komposisi pengeluaran (top 5 + sisa digabung).
+    // Agregasi per label tampilan: dua key kategori berbeda bisa resolve ke
+    // nama yang sama (mis. key legacy + kanonis → "Makan & Minum"). Tanpa
+    // penggabungan, legend me-render key `donut-<label>` ganda (React error)
+    // dan segmen donat terpecah.
+    const donutSlices = useMemo(() => {
+        const grouped = new Map<string, { value: number; color: string }>();
+        for (const item of expenseCategories) {
+            const resolved = resolveCategoryByKey(item.category, categories);
+            const label = resolved?.name ?? item.category;
+            const color = resolved?.color ?? colors.primary;
+            const existing = grouped.get(label);
+            if (existing) existing.value += item.total;
+            else grouped.set(label, { value: item.total, color });
+        }
+        const sorted = [...grouped.entries()]
+            .map(([label, v]) => ({ label, ...v }))
+            .sort((a, b) => b.value - a.value);
+        const top = sorted.slice(0, 5);
+        const rest = sorted.slice(5).reduce((acc, s) => acc + s.value, 0);
+        if (rest > 0) {
+            const other = top.find((s) => s.label === 'Lainnya');
+            if (other) other.value += rest;
+            else top.push({ label: 'Lainnya', value: rest, color: colors.textTertiary });
+        }
+        return top;
+    }, [expenseCategories, categories, colors]);
+
+    // RPT-2: tren bersih bulanan untuk garis svg (bar tetap sebagai alternatif visual).
+    const monthlyNet = useMemo(
+        () => monthlyData.slice(-6).map((month) => month.totalIncome - month.totalExpense),
+        [monthlyData]
+    );
+    const chartWidth = Math.max(200, windowWidth - 80);
+
+    // RPT-3: perbandingan per dompet dari saldo yang sudah dimuat store
+    // (tanpa query baru — presentation layer saja, §12.1).
+    const walletTotal = useMemo(
+        () => wallets.reduce((acc, w) => acc + Math.max(0, w.balance ?? 0), 0),
+        [wallets]
+    );
 
     const handleExportPDF = async () => {
         setIsExporting(true);
@@ -267,6 +314,13 @@ export function ReportScreen() {
                                 title="Tren bulanan"
                                 subtitle="Perbandingan cepat pemasukan dan pengeluaran beberapa bulan terakhir."
                             />
+                            {/* RPT-2: garis tren bersih svg; bar di bawah sebagai alternatif visual. */}
+                            <Sparkline
+                                values={monthlyNet}
+                                width={chartWidth}
+                                height={64}
+                                accessibilityLabel={`Tren selisih kas 6 bulan terakhir, terakhir ${formatCurrency(monthlyNet[monthlyNet.length - 1] ?? 0)}`}
+                            />
                             <View style={styles.chartRow}>
                                 {monthlyData.slice(-6).map((month, index) => (
                                     <View key={`${month.month}-${index}`} style={styles.chartGroup}>
@@ -295,6 +349,66 @@ export function ReportScreen() {
                                 ))}
                             </View>
                         </View>
+
+                        {/* RPT-2: donat komposisi pengeluaran + tabel teks sebagai alternatif (§11). */}
+                        {donutSlices.length > 0 ? (
+                            <View style={styles.panel}>
+                                <SectionHeader
+                                    title="Komposisi pengeluaran"
+                                    subtitle="Porsi tiap kategori dari total pengeluaran periode ini."
+                                />
+                                <View style={styles.donutWrap}>
+                                    <CategoryDonut
+                                        slices={donutSlices}
+                                        centerLabel={formatCurrency(totalExpense)}
+                                        centerCaption="total keluar"
+                                        accessibilityLabel={`Komposisi pengeluaran. Terbesar: ${donutSlices[0]?.label ?? '-'} ${formatCurrency(donutSlices[0]?.value ?? 0)}`}
+                                    />
+                                </View>
+                                {donutSlices.map((slice, index) => (
+                                    <View key={`donut-${slice.label}-${index}`} style={styles.categoryRow}>
+                                        <View style={[styles.dot, { backgroundColor: slice.color }]} />
+                                        <View style={styles.categoryCopy}>
+                                            <Text style={styles.categoryTitle}>{slice.label}</Text>
+                                        </View>
+                                        <Text style={[styles.categoryAmount, { color: colors.textPrimary }]}>
+                                            {formatCurrency(slice.value)}
+                                        </Text>
+                                    </View>
+                                ))}
+                            </View>
+                        ) : null}
+
+                        {/* RPT-3: perbandingan per dompet dari saldo store (tanpa query baru). */}
+                        {wallets.length > 0 ? (
+                            <View style={styles.panel}>
+                                <SectionHeader
+                                    title="Per dompet"
+                                    subtitle="Bandingkan porsi saldo tiap dompet pada profil aktif."
+                                />
+                                {wallets.map((wallet) => {
+                                    const share = walletTotal > 0 ? (wallet.balance ?? 0) / walletTotal : 0;
+                                    return (
+                                        <View
+                                            key={wallet.id}
+                                            style={styles.categoryRow}
+                                            accessible
+                                            accessibilityLabel={`${wallet.name}, saldo ${formatCurrency(wallet.balance ?? 0)}`}
+                                        >
+                                            <View style={styles.categoryCopy}>
+                                                <Text style={styles.categoryTitle}>{wallet.name}</Text>
+                                                <Text style={styles.categoryMeta}>
+                                                    {Math.round(share * 100)}% dari total
+                                                </Text>
+                                            </View>
+                                            <Text style={[styles.categoryAmount, { color: colors.textPrimary }]}>
+                                                {formatCurrency(wallet.balance ?? 0)}
+                                            </Text>
+                                        </View>
+                                    );
+                                })}
+                            </View>
+                        ) : null}
                     </>
                 )}
             </ScrollView>
@@ -363,6 +477,15 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
         categoryAmount: {
             fontFamily: FontFamily.headingMedium,
             fontSize: FontSize.body,
+        },
+        donutWrap: {
+            alignItems: 'center',
+            paddingVertical: 8,
+        },
+        dot: {
+            width: 12,
+            height: 12,
+            borderRadius: BorderRadius.full,
         },
         chartRow: {
             flexDirection: 'row',

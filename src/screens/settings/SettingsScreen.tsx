@@ -348,14 +348,8 @@ export function SettingsScreen() {
                 </SettingSection>
 
                 <SettingSection title="Data dan otomasi">
-                    <SettingRow
-                        icon="chart-pie"
-                        tone="success"
-                        title="Budget bulanan"
-                        subtitle="Atur batas kategori supaya arus kas bulanan lebih terjaga."
-                        onPress={() => navigation.navigate('Budget')}
-                    />
-                    <View style={styles.divider} />
+                    {/* SET-3: Budget pindah ke tab Target; kategori dikelola dari
+                        CategoryPicker (form transaksi). Keduanya tidak lagi di Setelan. */}
                     <SettingRow
                         icon="autorenew"
                         tone="info"
@@ -369,14 +363,6 @@ export function SettingsScreen() {
                                 params: { screen: 'RecurringTransaction' },
                             })
                         }
-                    />
-                    <View style={styles.divider} />
-                    <SettingRow
-                        icon="tag-multiple-outline"
-                        tone="warning"
-                        title="Kelola kategori"
-                        subtitle="Rapikan kategori bawaan dan kategori kustom agar pencatatan tetap presisi."
-                        onPress={() => navigation.navigate('CategoryManagement')}
                     />
                     <View style={styles.divider} />
                     <SettingRow

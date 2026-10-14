@@ -58,6 +58,8 @@ export function BentoGrid({ children, columns, gap = Spacing.md, style }: BentoG
     const effectiveColumns: BentoColumnCount = columns ?? autoColumns;
 
     const tiles = React.Children.toArray(children).filter(React.isValidElement);
+    // PRD §9.3 #1: stagger dari pusat grid (ala `stagger: { from: 'center' }`).
+    const center = (tiles.length - 1) / 2;
 
     return (
         <View style={[gridStyles.container, { gap }, style]}>
@@ -74,11 +76,11 @@ export function BentoGrid({ children, columns, gap = Spacing.md, style }: BentoG
                             : '100%';
 
                 // PRD §9.3 #1: satu timeline untuk masuknya seluruh ubin, dengan
-                // stagger. Pada reduced-motion stagger dimatikan total (§9.3 #10).
+                // stagger dari pusat. Pada reduced-motion stagger dimatikan total (§9.3 #10).
                 const entrance = reducedMotion
                     ? undefined
                     : FadeInDown.duration(MotionTokens.duration.normal).delay(
-                          index * MotionTokens.stagger.sm
+                          Math.round(Math.abs(index - center) * MotionTokens.stagger.sm)
                       );
 
                 return (

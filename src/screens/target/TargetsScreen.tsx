@@ -37,7 +37,7 @@ export function TargetsScreen() {
     const [budgetCreateSignal, setBudgetCreateSignal] = useState(0);
 
     const transition = reducedMotion
-        ? FadeIn.duration(120)
+        ? FadeIn.duration(MotionTokens.duration.fast)
         : FadeIn.duration(MotionTokens.duration.fast);
 
     // Mode sematan menyembunyikan header tiap daftar — termasuk tombol
@@ -83,7 +83,7 @@ export function TargetsScreen() {
             {/* Key pada segmen memaksa remount agar tiap daftar memuat data
                 sendiri saat pertama kali dibuka — mencegah empty state yang
                 menyesatkan. */}
-            <Animated.View key={segment} entering={transition} exiting={FadeOut.duration(90)} style={styles.content}>
+            <Animated.View key={segment} entering={transition} exiting={FadeOut.duration(MotionTokens.duration.fast)} style={styles.content}>
                 {segment === 'savings' ? (
                     <SavingListScreen embedded />
                 ) : segment === 'debts' ? (

@@ -22,6 +22,7 @@ import {
 } from '../utils/notificationService';
 import { useProfileStore } from './useProfileStore';
 import { useAuthStore } from './useAuthStore';
+import { registerDependentReloader } from './dependentReloaders';
 
 interface SavingState {
     goals: SavingGoal[];
@@ -205,3 +206,6 @@ export const useSavingStore = create<SavingState>((set, get) => ({
 
     clearJustCompleted: () => set({ justCompletedGoalId: null }),
 }));
+
+// Daftarkan reload ke registry ganti-profil (satu arah, tanpa impor siklik).
+registerDependentReloader('savings', () => useSavingStore.getState().loadGoals());

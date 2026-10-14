@@ -90,6 +90,7 @@ beforeEach(() => {
         currentPayments: [],
         summary: null,
         isLoading: false,
+        justPaidOffDebtId: null,
     });
 });
 
@@ -252,5 +253,40 @@ describe('removePayment', () => {
         expect(mockFetchDebtPayments).toHaveBeenCalledWith('d1');
         expect(mockFetchDebts).toHaveBeenCalled();
         expect(mockFetchDebtSummary).toHaveBeenCalled();
+    });
+});
+
+describe('justPaidOffDebtId (PRD TGT-7)', () => {
+    it('diset saat utang ditandai lunas manual', async () => {
+        await useDebtStore.getState().editDebt('d1', { status: 'paid' });
+
+        expect(useDebtStore.getState().justPaidOffDebtId).toBe('d1');
+    });
+
+    it('tidak diset saat edit biasa', async () => {
+        await useDebtStore.getState().editDebt('d1', { note: 'x' });
+
+        expect(useDebtStore.getState().justPaidOffDebtId).toBeNull();
+    });
+
+    it('diset saat pembayaran menghabiskan sisa', async () => {
+        useDebtStore.setState({ currentDebt: debt({ id: 'd1' }) as never });
+        mockFetchDebtById.mockResolvedValue(debt({ id: 'd1', status: 'paid', remaining_amount: 0 }));
+
+        await useDebtStore.getState().addPayment({
+            debt_id: 'd1',
+            amount: 400000,
+            date: 1,
+            note: null,
+        });
+
+        expect(useDebtStore.getState().justPaidOffDebtId).toBe('d1');
+    });
+
+    it('clearJustPaidOff mengosongkan sinyal', async () => {
+        await useDebtStore.getState().editDebt('d1', { status: 'paid' });
+        useDebtStore.getState().clearJustPaidOff();
+
+        expect(useDebtStore.getState().justPaidOffDebtId).toBeNull();
     });
 });

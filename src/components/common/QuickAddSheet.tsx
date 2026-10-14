@@ -28,8 +28,9 @@ import { useTransactionStore } from '../../store/useTransactionStore';
 import { useWalletStore } from '../../store/useWalletStore';
 import { useProfileStore } from '../../store/useProfileStore';
 import { formatCurrency, parseRupiah } from '../../utils/currency';
+import { resolveDefaultWalletId } from '../../utils/walletContext';
 import { HapticPattern } from '../../utils/hapticPatterns';
-import { useReducedMotion } from '../../motion';
+import { useReducedMotion, MotionTokens } from '../../motion';
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'] as const;
 
@@ -65,6 +66,7 @@ export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced }: Qui
     const addTransaction = useTransactionStore((s) => s.addTransaction);
     const loadRecent = useTransactionStore((s) => s.loadRecent);
     const refreshSummary = useTransactionStore((s) => s.refreshSummary);
+    const recentTransactions = useTransactionStore((s) => s.recentTransactions);
     const wallets = useWalletStore((s) => s.wallets);
     const activeProfileId = useProfileStore((s) => s.activeProfileId);
 
@@ -77,11 +79,20 @@ export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced }: Qui
         setError(null);
     }, [initial, visible]);
 
-    // Kategori umum supaya pencatatan cepat tidak butuh menggulir.
-    const quickCategories = useMemo(
-        () => (type === 'income' ? ['Pemasukan', 'Gaji', 'Bonus'] : ['Makan & Minum', 'Transport', 'Belanja', 'Tagihan']),
-        [type]
-    );
+    // TX-1: kategori terbaru dulu (maks 4, urut resensi), fallback ke daftar
+    // umum supaya pencatatan cepat tidak butuh menggulir.
+    const quickCategories = useMemo(() => {
+        const seen: string[] = [];
+        for (const tx of recentTransactions) {
+            if (tx.type !== type) continue;
+            if (!seen.includes(tx.category)) seen.push(tx.category);
+            if (seen.length >= 4) break;
+        }
+        if (seen.length > 0) return seen;
+        return type === 'income'
+            ? ['Pemasukan', 'Gaji', 'Bonus']
+            : ['Makan & Minum', 'Transport', 'Belanja', 'Tagihan'];
+    }, [recentTransactions, type]);
 
     const amount = parseRupiah(digits) || 0;
     const canSave = amount > 0 && !saving;
@@ -101,7 +112,8 @@ export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced }: Qui
 
     const handleSave = useCallback(async () => {
         if (!canSave) return;
-        const walletId = wallets[0]?.id;
+        // TX-1: dompet default dari konteks (is_default → pertama).
+        const walletId = resolveDefaultWalletId(wallets);
         if (!walletId) {
             setError('Buat dompet dulu di Beranda.');
             return;
@@ -138,8 +150,8 @@ export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced }: Qui
     }, [amount, canSave, category, initial?.note, onClose, onOpenAdvanced, type]);
 
     const sheetEntrance = reducedMotion
-        ? FadeIn.duration(120)
-        : SlideInDown.duration(260).springify().damping(18);
+        ? FadeIn.duration(MotionTokens.duration.fast)
+        : SlideInDown.duration(MotionTokens.duration.normal).springify().damping(18);
 
     return (
         <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -244,7 +256,7 @@ export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced }: Qui
 
                         {error ? (
                             <Animated.Text
-                                entering={FadeIn.duration(120)}
+                                entering={FadeIn.duration(MotionTokens.duration.fast)}
                                 style={[styles.error, { color: colors.danger }]}
                                 accessibilityLiveRegion="polite"
                             >

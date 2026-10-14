@@ -12,6 +12,7 @@ import { Sparkline } from '../charts/Sparkline';
 import { BorderRadius, Spacing } from '../../constants/theme';
 import { FontFamily, FontSize } from '../../constants/typography';
 import { useTheme } from '../../store/useThemeStore';
+import { MotionTokens, useFlipLayout } from '../../motion';
 import { useScreenLayout } from '../../hooks/useScreenLayout';
 import { formatRupiahShort } from '../../utils/currency';
 import type { Transaction } from '../../types/transaction';
@@ -90,6 +91,8 @@ export function SparklineBentoTile({
     const { colors } = useTheme();
     const { horizontalPadding } = useScreenLayout();
     const { width: windowWidth } = useWindowDimensions();
+    // T11: pil segmen aktif bergeser (Flip) saat rentang diganti.
+    const flipLayout = useFlipLayout();
 
     // Lebar sparkline mengikuti lebar ubin (span 2) dikurangi padding tile.
     const chartWidth = Math.max(120, windowWidth - horizontalPadding * 2 - Spacing.base * 2);
@@ -101,10 +104,17 @@ export function SparklineBentoTile({
     );
 
     const values = useMemo(() => series.map((p) => p.net), [series]);
-    const totalIncome = transactions
+    // Legend memakai transaksi yang terfilter range yang sama dengan grafik,
+    // bukan seluruh recentTransactions — agar angka konsisten dengan garis.
+    const rangeFrom = useMemo(() => Date.now() - RANGE_DAYS[range] * 24 * 60 * 60 * 1000, [range]);
+    const rangedTransactions = useMemo(
+        () => transactions.filter((t) => t.date >= rangeFrom && t.date <= Date.now()),
+        [transactions, rangeFrom]
+    );
+    const totalIncome = rangedTransactions
         .filter((t) => t.type === 'income')
         .reduce((acc, t) => acc + t.amount, 0);
-    const totalExpense = transactions
+    const totalExpense = rangedTransactions
         .filter((t) => t.type === 'expense')
         .reduce((acc, t) => acc + t.amount, 0);
 
@@ -140,11 +150,12 @@ export function SparklineBentoTile({
                                 >
                                     {active ? (
                                         <Animated.View
-                                            entering={FadeIn.duration(140)}
-                                            exiting={FadeOut.duration(90)}
+                                            layout={flipLayout}
+                                            entering={FadeIn.duration(MotionTokens.duration.fast)}
+                                            exiting={FadeOut.duration(MotionTokens.duration.fast)}
                                             style={[styles.segmentActive, { backgroundColor: colors.primary }]}
                                         >
-                                            <Text style={[styles.segmentTextActive, { color: colors.textInverse }]}>
+                                            <Text style={[styles.segmentTextActive, { color: colors.onPrimary }]}>
                                                 {item}
                                             </Text>
                                         </Animated.View>

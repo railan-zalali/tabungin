@@ -121,7 +121,7 @@ export function Button({
             {variant === 'primary' && <Animated.View pointerEvents="none" style={[styles.primaryGlow, glowStyle]} />}
             {loading ? (
                 <ActivityIndicator
-                    color={variant === 'primary' ? colors.textInverse : colors.primary}
+                    color={variant === 'primary' ? colors.onPrimary : colors.primary}
                     size="small"
                     accessibilityLabel="Memuat..."
                 />
@@ -193,7 +193,7 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet.
         elevation: 5,
     },
 
-    primaryText: { color: colors.textInverse },
+    primaryText: { color: colors.onPrimary },
     secondaryText: { color: colors.textPrimary },
     outlineText: { color: colors.primary },
     ghostText: { color: colors.primary },

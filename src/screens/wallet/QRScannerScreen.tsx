@@ -12,6 +12,9 @@ import { FontFamily, FontSize } from '../../constants/typography';
 import { Button } from '../../components/common/Button';
 import { parseWalletInvite } from '../../utils/walletInvite';
 import { CameraScrim, Colors } from '../../constants/colors';
+// `Colors.dark.background` di bawah disengaja: preview kamera selalu butuh
+// latar gelap agar QR kontras, independen dari tema terang/gelap
+// (sama seperti `CameraScrim` di `constants/colors.ts`).
 
 export function QRScannerScreen() {
   const navigation = useNavigation<any>();

@@ -99,7 +99,7 @@ export function AppScreenHeader({
                         <MaterialCommunityIcons
                             name={rightAction.icon as any}
                             size={20}
-                            color={rightAction.tone === 'primary' ? colors.textInverse : colors.primary}
+                            color={rightAction.tone === 'primary' ? colors.onPrimary : colors.primary}
                         />
                     </TouchableOpacity>
                 ) : rightSlot ? (

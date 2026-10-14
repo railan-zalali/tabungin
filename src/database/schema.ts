@@ -1,5 +1,7 @@
 // Skema database SQLite untuk Tabungin — dengan sistem migrasi berbasis PRAGMA user_version
+import { Platform } from 'react-native';
 import * as SQLite from 'expo-sqlite';
+import { runInTransaction } from './transaction';
 import 'react-native-get-random-values';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -501,7 +503,7 @@ async function runMigrations(database: SQLite.SQLiteDatabase): Promise<void> {
         if (!steps) continue;
 
         console.log(`[DB Migration] Menjalankan migrasi v${v}...`);
-        await database.withTransactionAsync(async () => {
+        await runInTransaction(database, async () => {
             for (const sql of steps) {
                 await database.runAsync(sql);
             }
@@ -515,7 +517,7 @@ async function runMigrations(database: SQLite.SQLiteDatabase): Promise<void> {
 }
 
 async function runSchemaGuards(database: SQLite.SQLiteDatabase): Promise<void> {
-    await database.withTransactionAsync(async () => {
+    await runInTransaction(database, async () => {
         // Pastikan tabel-tabel baru ada dan memiliki struktur yang benar
         const newTableDefs: Record<string, { sql: string, requiredColumns: string[] }> = {
             notifications: {
@@ -681,8 +683,12 @@ export async function initDatabase(): Promise<void> {
         dbInitPromise = (async () => {
             const database = await getDatabase();
 
-            // Aktifkan WAL mode dan foreign keys
-            await database.execAsync('PRAGMA journal_mode = WAL;');
+            // Aktifkan WAL mode dan foreign keys. WAL hanya di native:
+            // wa-sqlite di Web (OPFS) tidak mendukung WAL dan bisa
+            // memicu konflik Access Handle antar konteks.
+            if (Platform.OS !== 'web') {
+                await database.execAsync('PRAGMA journal_mode = WAL;');
+            }
             await database.execAsync('PRAGMA foreign_keys = ON;');
 
             // Jalankan migrasi schema
@@ -770,7 +776,7 @@ export async function initDatabase(): Promise<void> {
                 
                 console.log('[DB Init] Membuat Default Wallet & Migrasi Data Lama...');
                 
-                await database.withTransactionAsync(async () => {
+                await runInTransaction(database, async () => {
                     // Buat Dompet Utama
                     await database.runAsync(
                         `INSERT INTO wallets (id, name, type, color, is_default, created_at, updated_at, sync_status)
@@ -802,7 +808,7 @@ export async function initDatabase(): Promise<void> {
                 
                 console.log('[DB Init] Membuat Default Profile & Migrasi Data Lama...');
                 
-                await database.withTransactionAsync(async () => {
+                await runInTransaction(database, async () => {
                     // Buat Profil Utama
                     await database.runAsync(
                         `INSERT INTO profiles (id, name, icon, color, created_at, updated_at, sync_status)
@@ -860,7 +866,7 @@ export async function getInitializedDatabase(): Promise<SQLite.SQLiteDatabase> {
 export async function clearAllData(): Promise<void> {
     const database = await getInitializedDatabase();
     
-    await database.withTransactionAsync(async () => {
+    await runInTransaction(database, async () => {
         await database.runAsync('DELETE FROM notifications');
         await database.runAsync('DELETE FROM recurring_transactions');
         await database.runAsync('DELETE FROM transaction_categories');

@@ -9,6 +9,7 @@ import {
 } from '../database/walletQueries';
 import { useProfileStore } from './useProfileStore';
 import { useAuthStore } from './useAuthStore';
+import { registerDependentReloader } from './dependentReloaders';
 import { supabase } from '../lib/supabase';
 import { handleRealtimePayload, syncDatabase } from '../database/sync';
 import { RealtimeChannel } from '@supabase/supabase-js';
@@ -146,3 +147,7 @@ export const useWalletStore = create<WalletState>((set, get) => ({
         }
     }
 }));
+
+// Daftarkan reload ke registry ganti-profil (satu arah, tanpa impor siklik).
+// Key stabil agar Fast Refresh tidak menduplikasi entri.
+registerDependentReloader('wallets', () => useWalletStore.getState().loadWallets());

@@ -1,5 +1,6 @@
 // Notification Queries - Database operations for notifications
 import { getInitializedDatabase } from './schema';
+import { runInTransaction } from './transaction';
 import { supabase } from '../lib/supabase';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -89,7 +90,7 @@ export async function syncRemoteNotifications(userId: string): Promise<void> {
   if (error) throw error;
 
   const db = await getInitializedDatabase();
-  await db.withTransactionAsync(async () => {
+  await runInTransaction(db, async () => {
     for (const notif of (data ?? [])) {
       await db.runAsync(
         `INSERT OR REPLACE INTO notifications

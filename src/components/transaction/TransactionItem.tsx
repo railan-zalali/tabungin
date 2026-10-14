@@ -23,6 +23,7 @@ import { BorderRadius } from '../../constants/theme';
 import { HapticPattern } from '../../utils/hapticPatterns';
 import { useCategoryStore } from '../../store/useCategoryStore';
 import { useTheme } from '../../store/useThemeStore';
+import { useFlipLayout } from '../../motion';
 import { resolveCategoryByKey } from '../../utils/categoryResolver';
 
 interface TransactionItemProps {
@@ -42,6 +43,8 @@ export function TransactionItem({ transaction, onDelete, onEdit, onPress }: Tran
 
     const category = resolveCategoryByKey(transaction.category, categories);
     const isIncome = transaction.type === 'income';
+    // TX-4: baris bergeser (Flip) saat filter berubah, bukan hilang-muncul.
+    const flipLayout = useFlipLayout();
 
     const handleDelete = useCallback(() => {
         Alert.alert(
@@ -100,7 +103,7 @@ export function TransactionItem({ transaction, onDelete, onEdit, onPress }: Tran
             </View>
 
             <GestureDetector gesture={panGesture}>
-                <Animated.View style={[styles.container, animatedStyle]}>
+                <Animated.View layout={flipLayout} style={[styles.container, animatedStyle]}>
                     <TouchableOpacity
                         style={styles.inner}
                         onPress={() => onPress?.(transaction)}

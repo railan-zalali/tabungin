@@ -12,8 +12,9 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import Animated, { FadeInDown } from 'react-native-reanimated';
+import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated';
 import { BorderRadius } from '../../constants/theme';
+import { MotionTokens, useReducedMotion } from '../../motion';
 import { FontFamily, FontSize, Typography } from '../../constants/typography';
 import { ProfileColorChoices } from '../../constants/colors';
 import { formatInputRupiah, parseRupiah } from '../../utils/currency';
@@ -90,6 +91,7 @@ export function OnboardingScreen() {
     const flatListRef = useRef<FlatList<Slide>>(null);
     const [currentIndex, setCurrentIndex] = useState(0);
     const { colors, gradients } = useTheme();
+    const reducedMotion = useReducedMotion();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
 
     // Pilihan personalisasi (Konsep C §C.1.1). Default-nya sudah valid supaya
@@ -155,7 +157,14 @@ export function OnboardingScreen() {
                 renderItem={({ item, index }) => {
                     const palette = resolveSlidePalette(colors, item.accent);
                     return (
-                        <Animated.View entering={FadeInDown.delay(index * 80).springify()} style={[styles.slide, { width: SCREEN_WIDTH }]}>
+                        <Animated.View
+                            entering={
+                                reducedMotion
+                                    ? FadeIn.duration(MotionTokens.duration.fast)
+                                    : FadeInDown.delay(index * MotionTokens.stagger.sm).springify()
+                            }
+                            style={[styles.slide, { width: SCREEN_WIDTH }]}
+                        >
                             <View style={[styles.slideCard, { backgroundColor: colors.panelSurface }]}>
                                 {item.id === 'color' ? (
                                     <View style={styles.interactiveStage}>

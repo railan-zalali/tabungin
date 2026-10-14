@@ -26,6 +26,16 @@ export interface ParseResult {
     description: string;
     /** Nama ikon MaterialCommunityIcons untuk hint. */
     icon: string;
+    /**
+     * ID dompet eksplisit bila pengguna menyebutkannya
+     * ("28rb kopi ke BCA", Q5 PRD §15). `null` = pakai dompet default.
+     */
+    walletId: string | null;
+}
+
+export interface WalletCandidate {
+    id: string;
+    name?: string | null;
 }
 
 // Pola jumlah: dua cabang agar angka panjang tanpa suffix tetap terbaca.
@@ -40,8 +50,12 @@ const AMOUNT_PATTERN_PLAIN = /\b(\d{4,})\b/;
 /**
  * Parse string bebas dari command bar. Mengembalikan `null` bila input kosong
  * atau tidak dapat menemukan angka — sesuai PRD §10.3.
+ *
+ * `wallets` opsional (Q5 §15): bila diisi, parser mengenali penyebutan
+ * dompet eksplisit ("…ke BCA", "…di Dompet Utama", "…pakai Cash").
+ * Tanpa daftar, `walletId` selalu `null` (kompatibel penuh).
  */
-export function parseCommand(input: string): ParseResult | null {
+export function parseCommand(input: string, wallets: WalletCandidate[] = []): ParseResult | null {
     const raw = input.trim();
     if (!raw) return null;
 
@@ -85,7 +99,10 @@ export function parseCommand(input: string): ParseResult | null {
 
     const type: CommandDirection = isIncome ? 'income' : 'expense';
     const category = detectedCategory ?? defaultCategoryForType(type);
-    const description = buildDescription(remainder, detectedCategory);
+
+    // 5. Dompet eksplisit (Q5 §15): cocokkan nama dompet di sisa string.
+    const { walletId, cleanedRemainder } = matchWallet(remainder, wallets);
+    const description = buildDescription(cleanedRemainder, detectedCategory);
 
     return {
         amount,
@@ -93,7 +110,51 @@ export function parseCommand(input: string): ParseResult | null {
         category,
         description,
         icon: iconForCategory(category),
+        walletId,
     };
+}
+
+/**
+ * Cocokkan penyebutan dompet eksplisit di sisa string (Q5 PRD §15).
+ *
+ * Aturan:
+ *   - Nama multi-kata ("Dompet Utama") boleh disebut langsung.
+ *   - Nama satu kata ("BCA", "Cash") harus whole-word agar "Cash" tidak
+ *     cocok di "cashback".
+ *   - Bila beberapa cocok, nama TERPANJANG menang ("Dompet BCA" > "BCA").
+ *   - Preposisi pendahulu (ke/di/pakai/pake/dengan/via/lewat) ikut dibuang
+ *     dari sisa string supaya deskripsi bersih.
+ *
+ * Mengembalikan id dompet + sisa string yang sudah dibersihkan.
+ */
+const WALLET_PREPOSITIONS = ['ke', 'di', 'pakai', 'pake', 'dengan', 'via', 'lewat'];
+
+function matchWallet(
+    remainder: string,
+    wallets: WalletCandidate[]
+): { walletId: string | null; cleanedRemainder: string } {
+    if (wallets.length === 0 || !remainder.trim()) {
+        return { walletId: null, cleanedRemainder: remainder };
+    }
+
+    const sorted = [...wallets].sort((a, b) => (b.name?.length ?? 0) - (a.name?.length ?? 0));
+    for (const wallet of sorted) {
+        // Defensif: data dompet parsial (mis. stub test tanpa nama) dilewati.
+        const name = wallet.name?.trim() ?? '';
+        if (!name) continue;
+        if (!containsWord(remainder.toLowerCase(), name.toLowerCase())) continue;
+
+        // Buang penyebutan + preposisi opsional di depannya.
+        const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const prep = `(?:${WALLET_PREPOSITIONS.join('|')})`;
+        const mentionPattern = new RegExp(
+            `(?:^|\\s)${prep}\\s+${escaped}(?=\\s|$)|(?:^|\\s)${escaped}(?=\\s|$)`,
+            'i'
+        );
+        const cleaned = remainder.replace(mentionPattern, ' ').replace(/\s+/g, ' ').trim();
+        return { walletId: wallet.id, cleanedRemainder: cleaned };
+    }
+    return { walletId: null, cleanedRemainder: remainder };
 }
 
 /**

@@ -1,12 +1,14 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useEffect } from 'react';
 import { Appearance } from 'react-native';
 import { Colors as BaseColors } from '../constants/colors';
 import { useProfileStore } from './useProfileStore';
 import { Motion, Shadow } from '../constants/theme';
 import { getTextScale, setActiveTextScale } from '../constants/typography';
 import { driveAccentTransition } from '../utils/accentTransition';
+import { pickOnColor } from '../utils/contrast';
 
 type ThemeMode = 'light' | 'dark';
 export type TextSize = 'normal' | 'large' | 'xlarge';
@@ -35,10 +37,11 @@ interface ThemeState {
 export const useThemeStore = create<ThemeState>()(
     persist(
         (set) => ({
-            mode: 'light',
+            // Q4 PRD §15: ikuti sistem secara default.
+            mode: Appearance.getColorScheme() === 'dark' ? 'dark' : 'light',
             textSize: 'normal',
             hapticEnabled: true,
-            followSystem: false,
+            followSystem: true,
             showCommandBar: true,
             reduceMotion: false,
 
@@ -59,7 +62,7 @@ export const useThemeStore = create<ThemeState>()(
         {
             name: 'theme-storage',
             storage: createJSONStorage(() => AsyncStorage),
-            version: 3,
+            version: 4,
             migrate: (persistedState, version) => {
                 // Migrasi: lengkapi field baru yang mungkin belum ada di cache lama.
                 const state = (persistedState ?? {}) as Partial<ThemeState>;
@@ -70,6 +73,8 @@ export const useThemeStore = create<ThemeState>()(
                 if (version < 3 && next.reduceMotion === undefined) {
                     next.reduceMotion = false;
                 }
+                // v4 tidak mengubah pilihan eksplisit pengguna lama
+                // (followSystem yang sudah tersimpan dihormati).
                 return next as ThemeState;
             },
         }
@@ -137,7 +142,13 @@ export function useTheme() {
     const primaryColor = activeProfile?.color || BaseColors.primary;
 
     // Warna profil berganti → interpolate dari warna lama (Konsep C §C.1.4).
-    driveAccentTransition(primaryColor);
+    // Dijalankan di effect, BUKAN saat render: drive membaca/menulis shared
+    // value Reanimated, dan akses itu di fase render memicu warning
+    // strict-mode ("Reading from `value` during component render") serta
+    // berisiko tearing bila render dibatalkan. Satu frame delay tak terlihat.
+    useEffect(() => {
+        driveAccentTransition(primaryColor);
+    }, [primaryColor]);
     const isDark = mode === 'dark';
     const neutralBase = isDark ? BaseColors.dark : BaseColors;
     const primaryDark = mix(primaryColor, isDark ? '#08110D' : '#10231A', isDark ? 0.42 : 0.28);
@@ -149,6 +160,9 @@ export function useTheme() {
     const colors = {
         ...BaseColors,
         primary: primaryColor,
+        // Teks/ikon di atas primary solid — dipilih via kontras WCAG, bukan
+        // asumsi putih (brand #0EAD69 + putih hanya 2.92:1). Q2 PRD §15.
+        onPrimary: pickOnColor(primaryColor),
         primaryDark,
         primaryLight: primarySoft,
         primaryBg: mix(primaryColor, neutralBase.surface, isDark ? 0.18 : 0.08),

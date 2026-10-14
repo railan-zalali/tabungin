@@ -6,7 +6,6 @@ import { BorderRadius } from '../../constants/theme';
 import { HapticPattern } from '../../utils/hapticPatterns';
 import { seedFromOnboarding } from '../../utils/onboardingSeed';
 import { FontFamily, FontSize } from '../../constants/typography';
-import { Colors } from '../../constants/colors';
 import { AuthScreenLayout } from '../../components/common/AuthScreenLayout';
 import { FormSection } from '../../components/common/FormSection';
 import { StatePanel } from '../../components/common/StatePanel';
@@ -22,7 +21,7 @@ import {
 } from '../../utils/validation';
 import type { RootStackParamList } from '../../types/navigation';
 
-function getStrength(password: string) {
+function getStrength(password: string): { label: string; tone: 'danger' | 'warning' | 'success'; width: '36%' | '68%' | '100%' } {
     let score = 0;
     if (password.length >= 8) score += 1;
     if (password.length >= 12) score += 1;
@@ -30,9 +29,9 @@ function getStrength(password: string) {
     if (/\d/.test(password)) score += 1;
     if (/[^a-zA-Z0-9]/.test(password)) score += 1;
 
-    if (score <= 2) return { label: 'Perlu diperkuat', color: Colors.danger, width: '36%' as const };
-    if (score <= 3) return { label: 'Sudah cukup', color: Colors.warning, width: '68%' as const };
-    return { label: 'Kuat', color: Colors.success, width: '100%' as const };
+    if (score <= 2) return { label: 'Perlu diperkuat', tone: 'danger', width: '36%' };
+    if (score <= 3) return { label: 'Sudah cukup', tone: 'warning', width: '68%' };
+    return { label: 'Kuat', tone: 'success', width: '100%' };
 }
 
 export function RegisterScreen() {
@@ -155,9 +154,9 @@ export function RegisterScreen() {
                     {password ? (
                         <View style={styles.strengthCard}>
                             <View style={styles.strengthBar}>
-                                <View style={[styles.strengthFill, { width: strength.width, backgroundColor: strength.color }]} />
+                                <View style={[styles.strengthFill, { width: strength.width, backgroundColor: colors[strength.tone] }]} />
                             </View>
-                            <Text style={[styles.strengthLabel, { color: strength.color }]}>{strength.label}</Text>
+                            <Text style={[styles.strengthLabel, { color: colors[strength.tone] }]}>{strength.label}</Text>
                         </View>
                     ) : null}
                 </View>

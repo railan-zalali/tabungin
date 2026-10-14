@@ -6,12 +6,12 @@
 import React, { useEffect } from 'react';
 import { Text, type TextStyle, type StyleProp } from 'react-native';
 import Animated, {
-    Easing,
     useAnimatedProps,
     useSharedValue,
     withTiming,
 } from 'react-native-reanimated';
 import { formatCurrencyWorklet } from '../../utils/currency';
+import { MotionTokens, Ease, useReducedMotion } from '../../motion';
 
 const AnimatedText = Animated.createAnimatedComponent(Text);
 
@@ -26,15 +26,18 @@ interface AnimatedCurrencyProps {
 export function AnimatedCurrency({
     value,
     style,
-    duration = 600,
+    duration = MotionTokens.duration.slow * 1.6,
     withSymbol = true,
     accessibilityLabel,
 }: AnimatedCurrencyProps) {
     const animated = useSharedValue(value);
+    const reducedMotion = useReducedMotion();
 
     useEffect(() => {
-        animated.value = withTiming(value, { duration, easing: Easing.out(Easing.cubic) });
-    }, [animated, duration, value]);
+        animated.value = reducedMotion
+            ? value
+            : withTiming(value, { duration, easing: Ease.enter });
+    }, [animated, duration, reducedMotion, value]);
 
     const animatedProps = useAnimatedProps(() => ({
         text: `${formatCurrencyWorklet(animated.value, withSymbol)}`,

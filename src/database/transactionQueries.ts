@@ -1,5 +1,6 @@
 // Query database untuk tabel transactions
 import { getInitializedDatabase } from "./schema";
+import { runInTransaction } from "./transaction";
 import type {
   Transaction,
   TransactionFilter,
@@ -67,7 +68,7 @@ export async function insertTransaction(
     }
   }
 
-  await db.withTransactionAsync(async () => {
+  await runInTransaction(db, async () => {
     await db.runAsync(
       "INSERT INTO transactions (id, type, amount, category, note, date, created_at, updated_at, sync_status, wallet_id, profile_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       [
@@ -282,7 +283,7 @@ export async function deleteTransaction(id: string): Promise<void> {
 
   if (!current) return;
 
-  await db.withTransactionAsync(async () => {
+  await runInTransaction(db, async () => {
     // Revert saldo wallet jika ada
     if (current.wallet_id) {
       const operator = current.type === "income" ? "-" : "+"; // Kebalikan dari transaksi
@@ -381,7 +382,7 @@ export async function updateTransaction(
   const fields = mappedEntries.map(([key]) => `${key} = ?`).join(", ");
   const values = [...mappedEntries.map(([, val]) => val), newStatus, Date.now(), id];
 
-  await db.withTransactionAsync(async () => {
+  await runInTransaction(db, async () => {
     if (balanceAffectsWallet && current.wallet_id) {
       const revertOperator = current.type === "income" ? "-" : "+";
       await db.runAsync(

@@ -19,9 +19,28 @@ const config = getDefaultConfig(__dirname);
 
 const VECTOR_ICONS_SHIM = path.resolve(__dirname, 'src/lib/vectorIcons.ts');
 
+// Web (Q1 §15): worker expo-sqlite mengimpor `./wa-sqlite/wa-sqlite.wasm`.
+// Metro tidak mengenal `.wasm` secara default → daftarkan sebagai aset agar
+// import tersebut menjadi URI yang bisa di-fetch worker.
+if (!config.resolver.assetExts.includes('wasm')) {
+    config.resolver.assetExts.push('wasm');
+}
+
 config.resolver.resolveRequest = (context, moduleName, platform) => {
     if (moduleName === '@expo/vector-icons') {
         return { type: 'sourceFile', filePath: VECTOR_ICONS_SHIM };
+    }
+
+    // Web (Q1 §15): zustand punya kondisi `react-native` → CJS, tetapi di
+    // platform web Metro memilih build ESM yang memakai `import.meta.env`
+    // (middleware devtools) → `SyntaxError: Cannot use 'import.meta' outside
+    // a module` di browser. Paksa file CJS yang bersih saat platform web.
+    if (platform === 'web' && (moduleName === 'zustand' || moduleName === 'zustand/middleware')) {
+        const file = moduleName === 'zustand' ? 'index.js' : 'middleware.js';
+        return {
+            type: 'sourceFile',
+            filePath: path.resolve(__dirname, 'node_modules/zustand', file),
+        };
     }
 
     return context.resolveRequest(context, moduleName, platform);

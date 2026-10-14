@@ -100,6 +100,44 @@ describe('CommandParser', () => {
         expect(rate).toBeGreaterThanOrEqual(0.8);
     });
 
+    describe('dompet eksplisit (Q5 §15)', () => {
+        const wallets = [
+            { id: 'bca', name: 'BCA' },
+            { id: 'utama', name: 'Dompet Utama' },
+            { id: 'cash', name: 'Cash' },
+        ];
+
+        it('"28rb kopi ke BCA" → walletId bca, deskripsi bersih', () => {
+            const r = parseCommand('28rb kopi ke BCA', wallets);
+            expect(r).not.toBeNull();
+            expect(r?.walletId).toBe('bca');
+            expect(r?.description).toBe('Kopi');
+        });
+
+        it('"50rb bensin di dompet utama" → nama panjang menang', () => {
+            const r = parseCommand('50rb bensin di dompet utama', wallets);
+            expect(r?.walletId).toBe('utama');
+        });
+
+        it('tanpa penyebutan → walletId null (kompatibel)', () => {
+            const r = parseCommand('28rb kopi', wallets);
+            expect(r?.walletId).toBeNull();
+        });
+
+        it('tanpa daftar dompet → walletId null', () => {
+            expect(parseCommand('28rb kopi ke BCA')?.walletId).toBeNull();
+        });
+
+        it('"cashback" tidak salah cocok dengan dompet "Cash"', () => {
+            const r = parseCommand('+80rb cashback', wallets);
+            expect(r?.walletId).toBeNull();
+        });
+
+        it('"15rb parkir pakai cash" → cash', () => {
+            expect(parseCommand('15rb parkir pakai cash', wallets)?.walletId).toBe('cash');
+        });
+    });
+
     describe('buildHint', () => {
         it('mengembalikan placeholder saat input kosong', () => {
             const hint = buildHint(null, '');

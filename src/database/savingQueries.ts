@@ -1,5 +1,6 @@
 // Query database untuk tabel saving_goals dan saving_logs
 import { getInitializedDatabase } from './schema';
+import { runInTransaction } from './transaction';
 import { supabase } from '../lib/supabase';
 import type { SavingGoal, SavingLog } from '../types/saving';
 import type { GoalSharingActivity, GoalSharingMember } from '../types/saving';
@@ -256,7 +257,7 @@ export async function insertSavingLog(
     const updated_at = created_at;
 
     // Lakukan INSERT + UPDATE dalam satu transaction agar atomic
-    await db.withTransactionAsync(async () => {
+    await runInTransaction(db, async () => {
         await db.runAsync(
             'INSERT INTO saving_logs (id, goal_id, amount, note, date, created_at, updated_at, sync_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
             [id, data.goal_id, data.amount, data.note || null, data.date, created_at, updated_at, 'pending_create']

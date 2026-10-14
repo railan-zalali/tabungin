@@ -158,7 +158,7 @@ export function CommandBar({ walletId, onAdvancedSubmit, testID }: CommandBarPro
                             onPress={clear}
                             accessibilityRole="button"
                             accessibilityLabel="Bersihkan input"
-                            hitSlop={10}
+                            hitSlop={12}
                             style={styles.clearBtn}
                         >
                             <MaterialCommunityIcons
@@ -174,6 +174,7 @@ export function CommandBar({ walletId, onAdvancedSubmit, testID }: CommandBarPro
                         accessibilityRole="button"
                         accessibilityLabel="Kirim transaksi"
                         accessibilityState={{ disabled: sendDisabled }}
+                        hitSlop={8}
                         style={[
                             styles.sendBtn,
                             { backgroundColor: sendDisabled ? colors.surfaceMuted : colors.primary },
@@ -182,7 +183,7 @@ export function CommandBar({ walletId, onAdvancedSubmit, testID }: CommandBarPro
                         <MaterialCommunityIcons
                             name="send"
                             size={18}
-                            color={sendDisabled ? colors.textDisabled : colors.textInverse}
+                            color={sendDisabled ? colors.textDisabled : colors.onPrimary}
                         />
                     </Pressable>
                 </View>

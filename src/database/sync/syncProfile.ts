@@ -4,6 +4,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import { supabase } from '../../lib/supabase';
 import { getInitializedDatabase } from '../schema';
+import { runInTransaction } from '../transaction';
 
 /**
  * Pastikan profile exists di Supabase sebelum sync wallets
@@ -79,7 +80,7 @@ export async function reconcileLocalProfileWithSupabase(
     const canonicalProfile = remoteProfile || activeProfile;
     const createdAt = remoteProfile?.created_at ?? activeProfile?.created_at ?? now;
 
-    await db.withTransactionAsync(async () => {
+    await runInTransaction(db, async () => {
         await db.runAsync(
             `INSERT OR REPLACE INTO profiles (id, user_id, name, icon, color, created_at, updated_at, sync_status)
        VALUES (?, ?, ?, ?, ?, ?, ?, 'synced')`,

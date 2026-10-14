@@ -1,4 +1,5 @@
 import { getInitializedDatabase } from './schema';
+import { runInTransaction } from './transaction';
 import { calculateNextOccurrence, type RecurringTransaction } from './recurringQueries';
 import { insertTransaction } from './transactionQueries';
 import { v4 as uuidv4 } from 'uuid';
@@ -21,7 +22,7 @@ export async function processDueRecurringTransactions(userId: string): Promise<n
 
     if (dueRecurring.length === 0) return 0;
 
-    await db.withTransactionAsync(async () => {
+    await runInTransaction(db, async () => {
         for (const recurring of dueRecurring) {
             // Jika ada end_date dan sudah lewat, nonaktifkan
             if (recurring.end_date && recurring.next_occurrence > recurring.end_date) {

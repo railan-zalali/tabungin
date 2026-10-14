@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { Platform } from 'react-native';
 import {
     getSupabaseUnavailableMessage,
     isSupabaseConfigured,
@@ -322,6 +323,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     setBiometricEnabled: (enabled) => set({ biometricEnabled: enabled }),
 
     authenticateWithBiometric: async () => {
+        // Web tidak punya biometrik native (Q1 §15) — gagal diam agar
+        // layar kunci jatuh ke jalur kata sandi.
+        if (Platform.OS === 'web') return false;
         try {
             const hasHardware = await LocalAuthentication.hasHardwareAsync();
             if (!hasHardware) return false;

@@ -2,7 +2,7 @@
 // Section diekstrak ke components/saving/*.
 import { HapticPattern } from '../../utils/hapticPatterns';
 import React, { useEffect, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Animated, { FadeInUp } from 'react-native-reanimated';
@@ -144,17 +144,19 @@ export function SavingDetailScreen() {
             />
 
             {showConfetti ? (
-                <View
+                <Pressable
                     style={styles.confettiOverlay}
+                    onPress={() => setShowConfetti(false)}
                     accessibilityLiveRegion="assertive"
-                    accessibilityLabel={`Selamat! Target ${currentGoal.name} sudah tercapai`}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Selamat! Target ${currentGoal.name} sudah tercapai. Ketuk untuk menutup.`}
                 >
                     <Text style={styles.confettiText}>🎉</Text>
                     <Text style={styles.confettiTitle}>Selamat!</Text>
                     <Text style={styles.confettiSub}>
                         Target {currentGoal.name} sudah tercapai!
                     </Text>
-                </View>
+                </Pressable>
             ) : null}
 
             <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>

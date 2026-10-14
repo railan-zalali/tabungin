@@ -1,4 +1,5 @@
 import { getInitializedDatabase } from "./schema";
+import { runInTransaction } from "./transaction";
 import "react-native-get-random-values";
 import { v4 as uuidv4 } from "uuid";
 
@@ -69,7 +70,7 @@ export async function insertWallet(
   }
 
   try {
-    await db.withTransactionAsync(async () => {
+    await runInTransaction(db, async () => {
       // Jika dompet ini diset default, reset default yang lain (dalam profile yang sama)
       if (data.is_default) {
         let updateQuery =
@@ -135,7 +136,7 @@ export async function updateWallet(
   const updated_at = Date.now();
 
   try {
-    await db.withTransactionAsync(async () => {
+    await runInTransaction(db, async () => {
       // Need to know current profile_id to switch default correctly
       // Best effort: Get the wallet first to know its profile_id
       const currentWallet = await db.getFirstAsync<{ profile_id: string }>(

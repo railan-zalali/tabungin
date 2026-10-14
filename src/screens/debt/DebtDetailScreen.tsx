@@ -1,13 +1,14 @@
 // Detail utang/piutang: progres, rincian, riwayat pembayaran, dan
 // pencatatan pembayaran yang ikut menulis transaksi ke dompet.
 import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
 
 import { BorderRadius } from '../../constants/theme';
+import { HapticPattern } from '../../utils/hapticPatterns';
 import { FontFamily, FontSize } from '../../constants/typography';
 import { useScreenLayout } from '../../hooks/useScreenLayout';
 import { useDebtStore } from '../../store/useDebtStore';
@@ -49,7 +50,7 @@ export function DebtDetailScreen() {
     const { contentBottomSpacing } = useScreenLayout();
     const styles = useMemo(() => getStyles(colors), [colors]);
 
-    const { currentDebt, currentPayments, loadDebtById, loadPayments, addPayment, editDebt, removeDebt, loadSummary } =
+    const { currentDebt, currentPayments, justPaidOffDebtId, loadDebtById, loadPayments, addPayment, editDebt, removeDebt, loadSummary, clearJustPaidOff } =
         useDebtStore();
     const { addTransaction } = useTransactionStore();
     const { wallets, loadWallets } = useWalletStore();
@@ -59,12 +60,26 @@ export function DebtDetailScreen() {
     const [paymentNote, setPaymentNote] = useState('');
     const [paymentError, setPaymentError] = useState<string | null>(null);
     const [submitting, setSubmitting] = useState(false);
+    const [showCelebration, setShowCelebration] = useState(false);
 
     useEffect(() => {
         loadWallets();
         loadDebtById(debtId);
         loadPayments(debtId);
     }, [debtId, loadDebtById, loadPayments, loadWallets]);
+
+    // TGT-7: rayakan pelunasan — cermin pola confetti SavingDetailScreen.
+    // Durasi disamakan (5 dtk) agar bahasa perayaan konsisten di aplikasi;
+    // PRD §9.3 #8 menargetkan ≤1,2 dtk — dievaluasi di Fase 7 (polesan).
+    useEffect(() => {
+        if (justPaidOffDebtId !== debtId) return;
+        setShowCelebration(true);
+        clearJustPaidOff();
+        HapticPattern.success();
+
+        const timer = setTimeout(() => setShowCelebration(false), 5000);
+        return () => clearTimeout(timer);
+    }, [clearJustPaidOff, debtId, justPaidOffDebtId]);
 
     const debt = currentDebt?.id === debtId ? currentDebt : null;
     const wallet = wallets.find((item) => item.id === debt?.wallet_id) ?? null;
@@ -209,6 +224,22 @@ export function DebtDetailScreen() {
                 rightAction={{ icon: 'pencil', label: 'Ubah utang', onPress: () => navigation.navigate('AddDebt', { editId: debt.id }) }}
                 variant="transparent"
             />
+
+            {showCelebration ? (
+                <Pressable
+                    style={styles.celebrationOverlay}
+                    onPress={() => setShowCelebration(false)}
+                    accessibilityLiveRegion="assertive"
+                    accessibilityRole="button"
+                    accessibilityLabel={`Lunas! ${getDebtTypeLabel(debt.type)} ${debt.counterparty} sudah selesai. Ketuk untuk menutup.`}
+                >
+                    <Text style={styles.celebrationText}>🎉</Text>
+                    <Text style={styles.celebrationTitle}>Lunas!</Text>
+                    <Text style={styles.celebrationSub}>
+                        {getDebtTypeLabel(debt.type)} {debt.counterparty} sudah selesai!
+                    </Text>
+                </Pressable>
+            ) : null}
 
             <ScrollView
                 showsVerticalScrollIndicator={false}
@@ -513,5 +544,31 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
         },
         destructiveText: {
             color: colors.danger,
+        },
+        // TGT-7: overlay perayaan — bahasa visual sama dengan confetti target.
+        celebrationOverlay: {
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: colors.success,
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 100,
+            gap: 12,
+        },
+        celebrationText: { fontSize: 80 },
+        celebrationTitle: {
+            fontFamily: FontFamily.heading,
+            fontSize: 36,
+            color: colors.textInverse,
+        },
+        celebrationSub: {
+            fontFamily: FontFamily.body,
+            fontSize: FontSize.h3,
+            color: colors.textInverse,
+            textAlign: 'center',
+            paddingHorizontal: 40,
         },
     });

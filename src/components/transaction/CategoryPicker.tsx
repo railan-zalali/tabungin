@@ -18,9 +18,11 @@ interface CategoryPickerProps {
     type: 'income' | 'expense';
     selectedCategory: string;
     onSelect: (categoryId: string) => void;
+    /** SET-3: kategori dikelola dari sini, bukan dari Setelan. */
+    onManageCategories?: () => void;
 }
 
-export function CategoryPicker({ type, selectedCategory, onSelect }: CategoryPickerProps) {
+export function CategoryPicker({ type, selectedCategory, onSelect, onManageCategories }: CategoryPickerProps) {
     const { categories: storedCategories, loadCategories, isLoading } = useCategoryStore();
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
@@ -83,6 +85,18 @@ export function CategoryPicker({ type, selectedCategory, onSelect }: CategoryPic
                     })
                 )}
             </View>
+            {onManageCategories ? (
+                <TouchableOpacity
+                    style={styles.manageRow}
+                    onPress={onManageCategories}
+                    accessibilityRole="button"
+                    accessibilityLabel="Kelola kategori"
+                    accessibilityHint="Tambah, ubah, atau hapus kategori"
+                >
+                    <MaterialCommunityIcons name="tag-multiple-outline" size={18} color={colors.primary} />
+                    <Text style={[styles.manageText, { color: colors.primary }]}>Kelola kategori</Text>
+                </TouchableOpacity>
+            ) : null}
         </ScrollView>
     );
 }
@@ -138,5 +152,17 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
             fontFamily: FontFamily.body,
             fontSize: FontSize.caption,
             color: colors.textSecondary,
+        },
+        manageRow: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+            paddingVertical: 12,
+            minHeight: 48,
+        },
+        manageText: {
+            fontFamily: FontFamily.bodyMedium,
+            fontSize: FontSize.caption,
         },
     });

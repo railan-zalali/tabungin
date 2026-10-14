@@ -87,4 +87,28 @@ describe('useTheme', () => {
         expect(result.current.motion).toBeDefined();
         expect(typeof result.current.textScale).toBe('number');
     });
+
+    it('menyediakan onPrimary yang kontras di atas primary (Q2 §15)', () => {
+        const { result } = renderHook(() => useTheme());
+        expect(result.current.colors.onPrimary).toMatch(/^#/);
+        expect(result.current.colors.onPrimary).not.toBe(result.current.colors.primary);
+    });
+});
+
+describe('useThemeStore mengikuti sistem (Q4 §15)', () => {
+    it('setFollowSystem(true) memakai skema sistem', () => {
+        act(() => {
+            useThemeStore.getState().setFollowSystem(true);
+        });
+        expect(useThemeStore.getState().followSystem).toBe(true);
+        expect(['light', 'dark']).toContain(useThemeStore.getState().mode);
+    });
+
+    it('setMode manual mematikan ikuti-sistem', () => {
+        act(() => {
+            useThemeStore.getState().setFollowSystem(true);
+            useThemeStore.getState().setMode('dark');
+        });
+        expect(useThemeStore.getState().followSystem).toBe(false);
+    });
 });

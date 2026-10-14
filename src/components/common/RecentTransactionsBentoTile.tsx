@@ -3,13 +3,14 @@
 // Menampilkan 5 transaksi terakhir. Saat baris baru masuk (mis. lewat command
 // bar atau FAB sheet), animasi `FadeInDown` ringan diterapkan (PRD §9.3 #4).
 import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { BentoTile, type BentoTileWidth } from './BentoGrid';
 import { BorderRadius, Spacing } from '../../constants/theme';
 import { FontFamily, FontSize } from '../../constants/typography';
 import { useTheme } from '../../store/useThemeStore';
+import { MotionTokens, useFlipLayout } from '../../motion';
 import { formatCurrency } from '../../utils/currency';
 import type { Transaction } from '../../types/transaction';
 
@@ -37,6 +38,8 @@ export function RecentTransactionsBentoTile({
     width = 'full',
 }: RecentTransactionsBentoTileProps) {
     const { colors, motion } = useTheme();
+    // T11: baris lama mendorong turun (Flip) saat baris baru masuk dari atas.
+    const flipLayout = useFlipLayout();
     const visible = transactions.slice(0, max);
 
     return (
@@ -74,12 +77,13 @@ export function RecentTransactionsBentoTile({
                 </View>
             ) : (
                 <View style={styles.list}>
-                    {visible.map((tx, index) => (
-                        <Animated.View
-                            key={tx.id}
-                            entering={FadeInDown.delay(index * 30).duration(motion.duration.fast)}
-                            style={styles.row}
-                        >
+                    {visible.map((tx, index) => {
+                        const row = (
+                            <Animated.View
+                                layout={flipLayout}
+                                entering={FadeInDown.delay(index * MotionTokens.stagger.xs).duration(motion.duration.fast)}
+                                style={styles.row}
+                            >
                             <View
                                 style={[styles.iconWrap, { backgroundColor: colors.surfaceInset }]}
                                 accessibilityElementsHidden
@@ -116,8 +120,22 @@ export function RecentTransactionsBentoTile({
                             >
                                 {tx.type === 'income' ? '+' : '−'} {formatCurrency(tx.amount)}
                             </Text>
-                        </Animated.View>
-                    ))}
+                            </Animated.View>
+                        );
+                        return onPressTransaction ? (
+                            <Pressable
+                                key={tx.id}
+                                onPress={() => onPressTransaction(tx.id)}
+                                accessibilityRole="button"
+                                accessibilityLabel={`${tx.note || tx.category}, ${tx.type === 'income' ? '+' : '−'} ${formatCurrency(tx.amount)}`}
+                                accessibilityHint="Ketuk untuk melihat detail transaksi"
+                            >
+                                {row}
+                            </Pressable>
+                        ) : (
+                            <View key={tx.id}>{row}</View>
+                        );
+                    })}
                 </View>
             )}
         </BentoTile>

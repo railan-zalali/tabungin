@@ -32,6 +32,7 @@ describe('Motion module (PRD §9 / T1)', () => {
         expect(typeof motion.useReducedMotion).toBe('function');
         expect(typeof motion.useShake).toBe('function');
         expect(typeof motion.useCountUp).toBe('function');
+        expect(typeof motion.useFlipLayout).toBe('function');
         expect(typeof motion.usePressScale).toBe('function');
         expect(typeof motion.createTimeline).toBe('function');
         expect(motion.tokens).toBeDefined();

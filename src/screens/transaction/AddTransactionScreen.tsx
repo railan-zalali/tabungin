@@ -436,6 +436,10 @@ export function AddTransactionScreen() {
                                         setCategory(categoryId);
                                         setCategoryError(null);
                                     }}
+                                    // SET-3: kelola kategori dari form, bukan Setelan.
+                                    onManageCategories={() =>
+                                        navigation.navigate('Settings', { screen: 'CategoryManagement' })
+                                    }
                                 />
                             </ContentPanel>
 
@@ -462,6 +466,15 @@ export function AddTransactionScreen() {
                             onPrimaryPress={handleSave}
                             primaryLoading={isLoading}
                             primaryDisabled={isLoading || !isFormReady}
+                            // TX-2: jalan pintas ke transaksi berulang dari form penuh.
+                            // Foto ditunda: tabel transactions tak punya kolom foto dan
+                            // non-tujuan (§4.2) melarang ubah skema — lihat BASELINE.
+                            secondaryLabel={isEditMode ? undefined : 'Jadikan berulang'}
+                            onSecondaryPress={
+                                isEditMode
+                                    ? undefined
+                                    : () => navigation.navigate('RecurringTransaction')
+                            }
                         />
                     </>
                 )}

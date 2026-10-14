@@ -3,6 +3,7 @@
 // Fokus pada kasus tepi yang sering merusak tampilan: rentang nol (semua nilai
 // sama) dan nilai di luar 0..1.
 import {
+    buildDonutSegments,
     buildLinePoints,
     clamp,
     clamp01,
@@ -92,6 +93,28 @@ describe('chartMath', () => {
 
         it('mengembalikan string kosong tanpa titik', () => {
             expect(pointsToPath([])).toBe('');
+        });
+    });
+
+    describe('buildDonutSegments (RPT-2)', () => {
+        it('menormalisasi nilai menjadi pecahan berjumlah 1', () => {
+            const segments = buildDonutSegments([50, 30, 20]);
+            expect(segments).toHaveLength(3);
+            expect(segments[0]).toEqual({ fraction: 0.5, offset: 0 });
+            expect(segments[1]).toEqual({ fraction: 0.3, offset: 0.5 });
+            expect(segments[2]).toEqual({ fraction: 0.2, offset: 0.8 });
+            const total = segments.reduce((acc, s) => acc + s.fraction, 0);
+            expect(total).toBeCloseTo(1);
+        });
+
+        it('mengabaikan nilai negatif dan non-finite', () => {
+            const segments = buildDonutSegments([100, -50, Number.NaN]);
+            expect(segments[0]).toEqual({ fraction: 1, offset: 0 });
+        });
+
+        it('total nol menjadi satu segmen penuh (empty state)', () => {
+            expect(buildDonutSegments([])).toEqual([{ fraction: 1, offset: 0 }]);
+            expect(buildDonutSegments([0, 0])).toEqual([{ fraction: 1, offset: 0 }]);
         });
     });
 });

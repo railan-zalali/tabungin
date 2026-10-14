@@ -92,7 +92,7 @@ exports[`Button matches snapshot for primary variant 1`] = `
           "letterSpacing": 0.1,
         },
         {
-          "color": "#FFFFFF",
+          "color": "#0D1813",
         },
         {
           "fontSize": 14,

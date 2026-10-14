@@ -3,6 +3,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../../lib/supabase';
 import { getInitializedDatabase } from '../schema';
+import { runInTransaction } from '../transaction';
 import { SYNC_TABLES, unsupportedRemoteTables, shouldSkipRemoteTable } from './syncTables';
 import { mapRecordFromSupabase } from './syncUtils';
 import type { SyncDb } from './syncTypes';
@@ -61,7 +62,7 @@ export async function pullChanges() {
                 }
             }
 
-            await db.withTransactionAsync(async () => {
+            await runInTransaction(db, async () => {
                 for (const row of data) {
                     // Mapping data types
                     const localRow = mapRecordFromSupabase(table.tableName, row);

@@ -86,3 +86,27 @@ export function pointsToPath(points: { x: number; y: number }[]): string {
         .map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(2)},${p.y.toFixed(2)}`)
         .join(' ');
 }
+
+export interface DonutSegment {
+    /** Pecahan 0..1 dari total (sudah dinormalisasi, jumlah = 1). */
+    fraction: number;
+    /** Offset pecahan dari awal lingkaran (0 = atas, searah jarum jam). */
+    offset: number;
+}
+
+/**
+ * Bagi total menjadi segmen donat (RPT-2). Nilai negatif/diabaikan → 0;
+ * total 0 → satu segmen penuh (pemanggil menampilkan empty state).
+ */
+export function buildDonutSegments(values: number[]): DonutSegment[] {
+    const clean = values.map((v) => (Number.isFinite(v) && v > 0 ? v : 0));
+    const total = clean.reduce((acc, v) => acc + v, 0);
+    if (total <= 0) return [{ fraction: 1, offset: 0 }];
+    let cursor = 0;
+    return clean.map((v) => {
+        const fraction = v / total;
+        const segment = { fraction, offset: cursor };
+        cursor += fraction;
+        return segment;
+    });
+}

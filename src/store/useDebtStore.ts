@@ -23,6 +23,8 @@ interface DebtState {
     currentPayments: DebtPayment[];
     summary: DebtSummary | null;
     isLoading: boolean;
+    /** ID utang yang baru saja lunas — pemicu perayaan (TGT-7, cermin justCompletedGoalId). */
+    justPaidOffDebtId: string | null;
 
     loadDebts: (filter?: 'active' | 'paid' | 'all') => Promise<void>;
     loadDebtById: (id: string) => Promise<void>;
@@ -33,6 +35,7 @@ interface DebtState {
     removeDebt: (id: string) => Promise<void>;
     addPayment: (data: Omit<DebtPayment, 'id' | 'created_at' | 'updated_at'>) => Promise<DebtPayment>;
     removePayment: (paymentId: string, debtId: string, amount: number) => Promise<void>;
+    clearJustPaidOff: () => void;
 }
 
 export const useDebtStore = create<DebtState>((set, get) => ({
@@ -43,6 +46,7 @@ export const useDebtStore = create<DebtState>((set, get) => ({
     currentPayments: [],
     summary: null,
     isLoading: false,
+    justPaidOffDebtId: null,
 
     loadDebts: async (filter = 'all') => {
         set({ isLoading: true });
@@ -92,6 +96,10 @@ export const useDebtStore = create<DebtState>((set, get) => ({
         await updateDebt(id, data);
         await get().loadDebts();
         await get().loadSummary();
+        // Tandai lunas manual → rayakan seperti pembayaran terakhir (TGT-7).
+        if (data.status === 'paid') {
+            set({ justPaidOffDebtId: id });
+        }
     },
 
     removeDebt: async (id) => {
@@ -110,6 +118,10 @@ export const useDebtStore = create<DebtState>((set, get) => ({
         }
         await get().loadDebts();
         await get().loadSummary();
+        // Pembayaran yang menghabiskan sisa → DB menandai lunas → rayakan (TGT-7).
+        if (get().currentDebt?.id === data.debt_id && get().currentDebt?.status === 'paid') {
+            set({ justPaidOffDebtId: data.debt_id });
+        }
         return payment;
     },
 
@@ -120,4 +132,6 @@ export const useDebtStore = create<DebtState>((set, get) => ({
         await get().loadDebts();
         await get().loadSummary();
     },
+
+    clearJustPaidOff: () => set({ justPaidOffDebtId: null }),
 }));

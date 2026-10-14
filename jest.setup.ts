@@ -253,10 +253,15 @@ jest.mock('react-native-reanimated', () => {
         FadeIn: layoutAnimation(),
         FadeOut: layoutAnimation(),
         Layout: layoutAnimation(),
+        LinearTransition: layoutAnimation(),
         SlideInDown: layoutAnimation(),
         // no-op untuk API yang tidak dipakai tapi mungkin di-import
         useFrameCallback: () => ({}),
         useAnimatedRef: () => ({ current: null }),
+        // GestureDetector (react-native-gesture-handler) memakai useEvent;
+        // stub agar komponen ber-gesture ikut ter-render di test.
+        useEvent: (fn: unknown) => (typeof fn === 'function' ? fn : {}),
+        useHandler: () => ({}),
         measure: () => null,
         useDerivedValue: (fn: unknown) => fn,
         cancelAnimation: () => {},

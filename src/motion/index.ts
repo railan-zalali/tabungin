@@ -16,10 +16,11 @@
 //   - Hanya `transform` dan `opacity` yang dianimasikan
 //   - Cleanup di unmount (analog `ctx.revert()`)
 //   - Setiap animasi baru wajib punya varian reduced-motion
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo } from 'react-native';
 import {
     Easing,
+    LinearTransition,
     useSharedValue,
     withSequence,
     withSpring,
@@ -226,6 +227,22 @@ export function useCountUp(target: number, duration: number = MotionTokens.durat
     return value;
 }
 
+// === useFlipLayout — transisi layout ala plugin Flip GSAP (PRD §9.1/T11) ======
+//
+// Reanimated tidak punya plugin Flip; padanannya adalah layout transition:
+// saat baris baru masuk (mis. transaksi dari command bar), baris lama
+// "mendorong" turun secara otomatis. Hanya transform yang bergerak (§9.5).
+//
+// Pada reduced-motion mengembalikan `undefined` (tidak ada gerak) — pemanggil
+// cukup menulis `layout={flipLayout}`.
+export function useFlipLayout() {
+    const reduced = useReducedMotion();
+    return useMemo(
+        () => (reduced ? undefined : LinearTransition.duration(MotionTokens.duration.normal)),
+        [reduced]
+    );
+}
+
 // === usePressScale — umpan balik tekan 0.97 (PRD §9.3 #9) =======================
 //
 // Semua tombol dan ubin bento memakai ini. Area sentuh minimum 48 dp ditegakkan
@@ -245,6 +262,7 @@ export const motion = {
     useReducedMotion,
     useShake,
     useCountUp,
+    useFlipLayout,
     usePressScale,
     createTimeline,
 };

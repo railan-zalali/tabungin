@@ -2,9 +2,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { fetchProfiles, insertProfile, type Profile } from '../database/profileQueries';
-import { useWalletStore } from './useWalletStore';
-import { useTransactionStore } from './useTransactionStore';
-import { useSavingStore } from './useSavingStore';
+import { reloadDependentStores } from './dependentReloaders';
 
 interface ProfileState {
     profiles: Profile[];
@@ -24,23 +22,11 @@ interface ProfileState {
  * Dipanggil oleh switchProfile DAN addProfile (addProfile juga mengaktifkan
  * profil baru, jadi pemanggilnya tidak bisa leveraging switchProfile —
  * early-return "same id" akan melewati reload).
+ *
+ * Implementasi ada di `dependentReloaders.ts`: tiap store dependen
+ * mendaftarkan reload-nya sendiri agar tidak ada impor statis siklik
+ * (lihat komentar di modul tersebut).
  */
-async function reloadDependentStores() {
-    // Static import (bukan dynamic import()) — pemakaian tetap lazy
-    // di dalam fungsi, jadi aman terhadap circular dependency dan
-    // tidak bergantung pada transform dynamic import.
-    try {
-        await Promise.all([
-            useWalletStore.getState().loadWallets(),
-            useTransactionStore.getState().loadTransactions(),
-            useTransactionStore.getState().loadRecent(),
-            useTransactionStore.getState().refreshSummary(),
-            useSavingStore.getState().loadGoals(),
-        ]);
-    } catch (error) {
-        console.error('Failed to reload stores after profile switch:', error);
-    }
-}
 
 export const useProfileStore = create<ProfileState>()(
     persist(

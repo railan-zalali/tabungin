@@ -8,6 +8,7 @@
 //   - Reduced-motion: shake diganti perubahan border (diurus di CommandBar)
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { parseCommand, buildHint, type ParseResult } from '../utils/commandParser';
+import { resolveDefaultWalletId } from '../utils/walletContext';
 import { useTransactionStore } from '../store/useTransactionStore';
 import { useWalletStore } from '../store/useWalletStore';
 import { useProfileStore } from '../store/useProfileStore';
@@ -45,6 +46,7 @@ export function useCommandBar(walletId?: string): UseCommandBarResult {
 
     const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const shakeHideRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const addTransaction = useTransactionStore((s) => s.addTransaction);
@@ -54,9 +56,9 @@ export function useCommandBar(walletId?: string): UseCommandBarResult {
     const activeProfileId = useProfileStore((s) => s.activeProfileId);
     const showCommandBar = useThemeStore((s) => s.showCommandBar);
 
-    // Dompet aktif: pertama pada daftar (urutan dari store = urutan dibuat).
+    // Dompet default dari konteks: is_default → pertama (TX-1).
     // Store belum punya `activeWalletId`; walletId dari prop lebih diprioritaskan.
-    const fallbackWalletId = wallets[0]?.id ?? '';
+    const fallbackWalletId = resolveDefaultWalletId(wallets);
 
     // Sinkronkan preferensi show command bar dari tema.
     useEffect(() => {
@@ -68,38 +70,43 @@ export function useCommandBar(walletId?: string): UseCommandBarResult {
         if (debounceRef.current) clearTimeout(debounceRef.current);
         debounceRef.current = setTimeout(() => {
             const trimmed = value.trim();
-            setPreview(trimmed ? parseCommand(trimmed) : null);
+            setPreview(trimmed ? parseCommand(trimmed, wallets) : null);
         }, DEBOUNCE_MS);
         return () => {
             if (debounceRef.current) clearTimeout(debounceRef.current);
         };
-    }, [value]);
+    }, [value, wallets]);
 
     // Cleanup shake timer.
     useEffect(() => () => {
         if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+        if (shakeHideRef.current) clearTimeout(shakeHideRef.current);
         if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
     }, []);
 
     const triggerShake = useCallback(() => {
         setShake(false);
-        // Tick agar animation re-trigger pada shake kedua.
-        requestAnimationFrame(() => setShake(true));
+        // setTimeout agar aman di semua runtime RN/Jest (rAF tidak dijamin ada).
         if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
-        shakeTimerRef.current = setTimeout(() => setShake(false), 450);
+        if (shakeHideRef.current) clearTimeout(shakeHideRef.current);
+        shakeTimerRef.current = setTimeout(() => {
+            setShake(true);
+            shakeHideRef.current = setTimeout(() => setShake(false), 450);
+        }, 30);
     }, []);
 
     const submit = useCallback(async (): Promise<boolean> => {
         const trimmed = value.trim();
         if (!trimmed) return false;
 
-        const parsed = parseCommand(trimmed);
+        const parsed = parseCommand(trimmed, wallets);
         if (!parsed) {
             triggerShake();
             return false;
         }
 
-        const targetWalletId = walletId ?? fallbackWalletId;
+        // Q5 §15: dompet eksplisit dari teks menang atas prop & default.
+        const targetWalletId = parsed.walletId ?? walletId ?? fallbackWalletId;
         if (!targetWalletId) {
             // Tidak ada dompet aktif — anggap gagal, biarkan UI menampilkan
             // banner "Pilih dompet dulu".
@@ -135,6 +142,7 @@ export function useCommandBar(walletId?: string): UseCommandBarResult {
     }, [
         value,
         walletId,
+        wallets,
         fallbackWalletId,
         addTransaction,
         loadRecent,
@@ -156,10 +164,16 @@ export function useCommandBar(walletId?: string): UseCommandBarResult {
         setValue(next);
     }, []);
 
-    const hint = useMemo(
-        () => (savedFlash ? SAVED_HINT : buildHint(preview, value)),
-        [preview, savedFlash, value]
-    );
+    const hint = useMemo(() => {
+        if (savedFlash) return SAVED_HINT;
+        const base = buildHint(preview, value);
+        // Q5 §15: tampilkan dompet tujuan bila disebut eksplisit.
+        if (preview?.walletId) {
+            const target = wallets.find((w) => w.id === preview.walletId);
+            if (target) return `${base} · ${target.name}`;
+        }
+        return base;
+    }, [preview, savedFlash, value, wallets]);
 
     return { value, setValue: updateValue, preview, submit, shake, hint, savedFlash, isEnabled, clear };
 }
