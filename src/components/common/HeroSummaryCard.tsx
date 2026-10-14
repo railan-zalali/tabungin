@@ -1,10 +1,18 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import Animated, {
+    useAnimatedStyle,
+    useSharedValue,
+    withRepeat,
+    withSequence,
+    withTiming,
+} from 'react-native-reanimated';
 import { BorderRadius } from '../../constants/theme';
-import { FontFamily, FontSize, Typography, scaleFontSize } from '../../constants/typography';
+import { FontFamily, FontSize, Typography } from '../../constants/typography';
 import { useTheme } from '../../store/useThemeStore';
+import { AnimatedCurrency } from './AnimatedCurrency';
 
 interface HeroStatItem {
     label: string;
@@ -23,6 +31,13 @@ interface HeroSummaryCardProps {
     ctaLabel?: string;
     onPressCta?: () => void;
     tone?: 'primary' | 'success' | 'warning' | 'info';
+    /**
+     * Nilai numerik opsional. Kalau diisi, angka saldo dianimasikan naik/turun
+     * (Konsep C §C.1.3) alih-alihdirender sebagai teks statis dari `value`.
+     */
+    amount?: number;
+    /** Denyut halus pada halo — dipakai saat kondisi kas perlu diperhatikan. */
+    pulse?: boolean;
 }
 
 export function HeroSummaryCard({
@@ -36,15 +51,38 @@ export function HeroSummaryCard({
     ctaLabel,
     onPressCta,
     tone = 'primary',
+    pulse = false,
+    amount,
 }: HeroSummaryCardProps) {
-    const { colors, gradients, textSize } = useTheme();
-    const styles = React.useMemo(() => getStyles(colors, textSize), [colors, textSize]);
+    const { colors, gradients, shadow, motion } = useTheme();
+    const styles = React.useMemo(() => getStyles(colors, shadow), [colors, shadow]);
     const gradientMap = {
         primary: gradients.hero,
         success: [colors.success, colors.primaryDark, colors.success] as const,
         warning: [colors.warning, colors.primaryDark, colors.warning] as const,
         info: [colors.info, colors.primaryDark, colors.info] as const,
     };
+
+    // "Spending pulse" (Konsep C §C.1.5): denyut lembut di halo kartu supaya
+    // kondisi month's cash flow terbaca langsung dari hero card, tanpa harus
+    // membuka laporan. Hanya denyut, bukan movimento — tidak mengganggu angka.
+    const pulseOpacity = useSharedValue(0.6);
+    useEffect(() => {
+        if (!pulse) {
+            pulseOpacity.value = withTiming(0.6, { duration: motion.duration.normal });
+            return;
+        }
+        pulseOpacity.value = withRepeat(
+            withSequence(
+                withTiming(1, { duration: 900 }),
+                withTiming(0.6, { duration: 900 }),
+            ),
+            -1,
+            false,
+        );
+    }, [motion.duration.normal, pulse, pulseOpacity]);
+
+    const glowStyle = useAnimatedStyle(() => ({ opacity: pulseOpacity.value }));
 
     return (
         <LinearGradient
@@ -53,16 +91,24 @@ export function HeroSummaryCard({
             end={{ x: 1, y: 1 }}
             style={styles.card}
         >
-            <View style={styles.glowTop} />
+            <Animated.View pointerEvents="none" style={[styles.glowTop, glowStyle]} />
             <View style={styles.glowBottom} />
 
             <View style={styles.header}>
                 <View style={styles.copy}>
                     {eyebrow ? <Text style={styles.eyebrow}>{eyebrow}</Text> : null}
                     <Text style={styles.title}>{title}</Text>
-                    <Text style={styles.value} numberOfLines={1}>
-                        {value}
-                    </Text>
+                    {amount !== undefined ? (
+                        <AnimatedCurrency
+                            value={amount}
+                            style={styles.value}
+                            accessibilityLabel={`Saldo ${value}`}
+                        />
+                    ) : (
+                        <Text style={styles.value} numberOfLines={1}>
+                            {value}
+                        </Text>
+                    )}
                     {description ? <Text style={styles.description}>{description}</Text> : null}
                 </View>
 
@@ -97,7 +143,10 @@ export function HeroSummaryCard({
     );
 }
 
-const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: ReturnType<typeof useTheme>['textSize']) =>
+const getStyles = (
+    colors: ReturnType<typeof useTheme>['colors'],
+    shadow: ReturnType<typeof useTheme>['shadow'],
+) =>
     StyleSheet.create({
         card: {
             borderRadius: BorderRadius['5xl'],
@@ -105,11 +154,7 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: Retu
             overflow: 'hidden',
             borderWidth: 1,
             borderColor: colors.heroStroke,
-            shadowColor: colors.shadowColor,
-            shadowOffset: { width: 0, height: 16 },
-            shadowOpacity: 0.22,
-            shadowRadius: 28,
-            elevation: 8,
+            ...shadow.xl,
         },
         glowTop: {
             position: 'absolute',
@@ -119,6 +164,7 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: Retu
             top: -74,
             right: -20,
             backgroundColor: colors.heroOverlaySoft,
+            opacity: 0.6,
         },
         glowBottom: {
             position: 'absolute',
@@ -139,7 +185,7 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: Retu
         },
         eyebrow: {
             fontFamily: FontFamily.bodyMedium,
-            fontSize: scaleFontSize(FontSize.caption, textSize),
+            fontSize: FontSize.caption,
             color: colors.onHeroMuted,
             marginBottom: 8,
             textTransform: 'uppercase',
@@ -147,19 +193,19 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: Retu
         },
         title: {
             fontFamily: FontFamily.headingMedium,
-            fontSize: scaleFontSize(FontSize.h4, textSize),
+            fontSize: FontSize.h4,
             color: colors.textInverse,
         },
         value: {
             ...Typography.display,
-            fontSize: scaleFontSize(FontSize.display, textSize),
+            fontSize: FontSize.display,
             color: colors.textInverse,
             marginTop: 8,
             letterSpacing: -1,
         },
         description: {
             fontFamily: FontFamily.body,
-            fontSize: scaleFontSize(FontSize.caption, textSize),
+            fontSize: FontSize.caption,
             color: colors.onHeroMuted,
             marginTop: 6,
             lineHeight: 18,
@@ -199,12 +245,12 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: Retu
         },
         statValue: {
             fontFamily: FontFamily.bodyBold,
-            fontSize: scaleFontSize(FontSize.caption, textSize),
+            fontSize: FontSize.caption,
             color: colors.textInverse,
         },
         statLabel: {
             fontFamily: FontFamily.body,
-            fontSize: scaleFontSize(FontSize.caption, textSize),
+            fontSize: FontSize.caption,
             color: colors.onHeroMuted,
         },
         cta: {
@@ -221,7 +267,7 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: Retu
         },
         ctaText: {
             fontFamily: FontFamily.bodyBold,
-            fontSize: scaleFontSize(FontSize.body, textSize),
+            fontSize: FontSize.body,
             color: colors.textInverse,
         },
     });

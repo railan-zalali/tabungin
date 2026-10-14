@@ -1,3 +1,4 @@
+import { HapticPattern } from '../../utils/hapticPatterns';
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -54,7 +55,7 @@ export function LoginScreen() {
 
     const handleLogin = async () => {
         if (!validate()) {
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+            HapticPattern.error();
             return;
         }
 

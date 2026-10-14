@@ -2,7 +2,7 @@ import React from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { BorderRadius } from '../../constants/theme';
-import { FontFamily, FontSize, Typography, scaleFontSize } from '../../constants/typography';
+import { FontFamily, FontSize, Typography } from '../../constants/typography';
 import { useTheme } from '../../store/useThemeStore';
 import { SegmentedControl } from './SegmentedControl';
 
@@ -41,8 +41,8 @@ export function FilterBar<T extends string, U extends string>({
     chipOptions,
     onChipChange,
 }: FilterBarProps<T, U>) {
-    const { colors, textSize } = useTheme();
-    const styles = React.useMemo(() => getStyles(colors, textSize), [colors, textSize]);
+    const { colors } = useTheme();
+    const styles = React.useMemo(() => getStyles(colors), [colors]);
 
     return (
         <View style={styles.container}>
@@ -111,7 +111,7 @@ export function FilterBar<T extends string, U extends string>({
     );
 }
 
-const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: ReturnType<typeof useTheme>['textSize']) =>
+const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     StyleSheet.create({
         container: {
             backgroundColor: colors.panelSurface,
@@ -137,12 +137,12 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: Retu
         },
         title: {
             ...Typography.h4,
-            fontSize: scaleFontSize(FontSize.h4, textSize),
+            fontSize: FontSize.h4,
             color: colors.textPrimary,
         },
         subtitle: {
             fontFamily: FontFamily.body,
-            fontSize: scaleFontSize(FontSize.caption, textSize),
+            fontSize: FontSize.caption,
             color: colors.textSecondary,
             marginTop: 3,
         },
@@ -159,7 +159,7 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: Retu
         },
         resultBadgeText: {
             fontFamily: FontFamily.bodyBold,
-            fontSize: scaleFontSize(FontSize.caption, textSize),
+            fontSize: FontSize.caption,
             color: colors.primary,
         },
         searchBar: {
@@ -176,7 +176,7 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: Retu
         searchInput: {
             flex: 1,
             fontFamily: FontFamily.body,
-            fontSize: scaleFontSize(FontSize.body, textSize),
+            fontSize: FontSize.body,
             color: colors.textPrimary,
         },
         chipRow: {
@@ -199,7 +199,7 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: Retu
         },
         chipText: {
             fontFamily: FontFamily.bodyMedium,
-            fontSize: scaleFontSize(FontSize.caption, textSize),
+            fontSize: FontSize.caption,
             color: colors.textSecondary,
         },
         chipTextActive: {

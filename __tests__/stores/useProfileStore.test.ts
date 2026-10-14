@@ -112,6 +112,33 @@ describe('useProfileStore.switchProfile', () => {
     });
 });
 
+describe('useProfileStore.addProfile', () => {
+    beforeEach(() => {
+        jest.clearAllMocks();
+        useProfileStore.setState({ profiles: [], activeProfileId: 'p1', isLoading: false });
+    });
+
+    // Regression: addProfile mengaktifkan profil baru lalu harus reload store
+    // dependen. Sebelumnya ProfileSwitcher memanggil switchProfile(id baru),
+    // yang kena early-return "same id" sehingga reload tidak pernah terjadi.
+    it('reloads dependent stores after activating the new profile', async () => {
+        const { insertProfile } = require('../../src/database/profileQueries');
+        insertProfile.mockResolvedValue({ id: 'p9', name: 'Bisnis' });
+
+        const walletLoad = jest.spyOn(useWalletStore.getState(), 'loadWallets');
+        const goalsLoad = jest.spyOn(useSavingStore.getState(), 'loadGoals');
+
+        await useProfileStore.getState().addProfile('Bisnis', 'briefcase', '#fff');
+
+        expect(useProfileStore.getState().activeProfileId).toBe('p9');
+        expect(walletLoad).toHaveBeenCalled();
+        expect(goalsLoad).toHaveBeenCalled();
+
+        walletLoad.mockRestore();
+        goalsLoad.mockRestore();
+    });
+});
+
 describe('useProfileStore.setActiveProfile', () => {
     it('updates active profile synchronously', () => {
         useProfileStore.setState({ activeProfileId: 'p1' });

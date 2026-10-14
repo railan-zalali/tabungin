@@ -7,6 +7,7 @@ import {
     warnIfSupabaseUnavailable,
 } from '../lib/supabase';
 import { clearAllData } from '../database/schema';
+import { deleteUserAccount } from '../database/authQueries';
 import { syncDatabase } from '../database/sync';
 import { v4 as uuidv4 } from 'uuid';
 import * as LocalAuthentication from 'expo-local-authentication';
@@ -55,11 +56,17 @@ interface AuthState {
     biometricEnabled: boolean;
 
     login: (email: string, password: string) => Promise<boolean>;
-    register: (name: string, email: string, password: string) => Promise<boolean>;
+    register: (
+        name: string,
+        email: string,
+        password: string,
+        preferences?: { color: string },
+    ) => Promise<boolean>;
     logout: () => Promise<void>;
     updateProfile: (data: Partial<Pick<AuthUser, 'name' | 'avatarColor'>>) => Promise<void>;
     updatePassword: (oldPassword: string, newPassword: string) => Promise<boolean>;
     checkEmailExists: (email: string) => Promise<boolean>;
+    deleteAccount: () => Promise<void>;
     sendResetPassword: (email: string) => Promise<{ success: boolean; error?: string }>;
     loadSession: () => Promise<void>;
     clearError: () => void;
@@ -162,8 +169,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         }
     },
 
-    register: async (name: string, email: string, password: string) => {
+    register: async (name: string, email: string, password: string, preferences?: { color: string }) => {
         set({ authError: null });
+        const avatarColor = preferences?.color || '#1DB954';
 
         if (!isSupabaseConfigured) {
             const message = getSupabaseUnavailableMessage('Pendaftaran akun');
@@ -179,7 +187,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                 options: {
                     data: {
                         name,
-                        avatar_color: '#1DB954',
+                        avatar_color: avatarColor,
                     },
                 },
             });
@@ -197,7 +205,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
                         id: data.user.id,
                         name,
                         email,
-                        avatarColor: '#1DB954',
+                        avatarColor,
                     },
                     isLoggedIn: true,
                 });
@@ -271,6 +279,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     checkEmailExists: async (_email: string) => {
         return false;
+    },
+
+    // Hapus akun + data cloud + data lokal. Screen tidak boleh memanggil
+    // authQueries langsung (SYSTEM_ANALYSIS §5.2) supaya semua efek samping
+    // auth terpusat di store dan bisa diuji.
+    deleteAccount: async () => {
+        await deleteUserAccount();
+        set({ user: null, isLoggedIn: false });
     },
 
     sendResetPassword: async (email: string) => {

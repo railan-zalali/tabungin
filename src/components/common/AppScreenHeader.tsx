@@ -3,7 +3,7 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { BorderRadius } from '../../constants/theme';
-import { FontFamily, FontSize, Typography, scaleFontSize } from '../../constants/typography';
+import { FontFamily, FontSize, Typography } from '../../constants/typography';
 import { useTheme } from '../../store/useThemeStore';
 
 type HeaderVariant = 'solid' | 'glass' | 'transparent';
@@ -43,8 +43,8 @@ export function AppScreenHeader({
     variant = 'glass',
 }: AppScreenHeaderProps) {
     const insets = useSafeAreaInsets();
-    const { colors, textSize } = useTheme();
-    const styles = React.useMemo(() => getStyles(colors, textSize), [colors, textSize]);
+    const { colors } = useTheme();
+    const styles = React.useMemo(() => getStyles(colors), [colors]);
 
     return (
         <View
@@ -114,7 +114,7 @@ export function AppScreenHeader({
     );
 }
 
-const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: ReturnType<typeof useTheme>['textSize']) =>
+const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     StyleSheet.create({
         container: {
             paddingHorizontal: 20,
@@ -161,12 +161,12 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: Retu
         },
         title: {
             ...Typography.h2,
-            fontSize: scaleFontSize(FontSize.h2, textSize),
+            fontSize: FontSize.h2,
             color: colors.textPrimary,
         },
         subtitle: {
             fontFamily: FontFamily.body,
-            fontSize: scaleFontSize(FontSize.caption, textSize),
+            fontSize: FontSize.caption,
             lineHeight: 18,
             color: colors.textSecondary,
             marginTop: 3,

@@ -5,7 +5,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { SettingsNavigationProp } from '../../types/navigation';
 import { BorderRadius } from '../../constants/theme';
 import { FontFamily, FontSize, Typography } from '../../constants/typography';
-import { deleteUserAccount } from '../../database/authQueries';
+
 import { useScreenLayout } from '../../hooks/useScreenLayout';
 import {
     getPushPermission,
@@ -72,9 +72,22 @@ export function SettingsScreen() {
     const { colors } = useTheme();
     const { contentBottomSpacing } = useScreenLayout();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
-    const { user, logout, biometricEnabled, setBiometricEnabled } = useAuthStore();
+    const { user, logout, deleteAccount, biometricEnabled, setBiometricEnabled } = useAuthStore();
     const { unreadCount } = useNotificationStore();
-    const { mode, setMode, textSize, setTextSize, hapticEnabled, setHapticEnabled, followSystem, setFollowSystem } = useThemeStore();
+    const {
+        mode,
+        setMode,
+        textSize,
+        setTextSize,
+        hapticEnabled,
+        setHapticEnabled,
+        followSystem,
+        setFollowSystem,
+        reduceMotion,
+        setReduceMotion,
+        showCommandBar,
+        setShowCommandBar,
+    } = useThemeStore();
 
     // Izin push dibaca dari sistem (bukan state lokal) sehingga toggle selalu
     // mencerminkan keadaan sebenarnya — JS tidak bisa mencabut izin.
@@ -147,8 +160,7 @@ export function SettingsScreen() {
                     style: 'destructive',
                     onPress: async () => {
                         try {
-                            await deleteUserAccount();
-                            logout();
+                            await deleteAccount();
                         } catch (error) {
                             Alert.alert('Gagal', 'Akun belum berhasil dihapus.');
                         }
@@ -226,7 +238,7 @@ export function SettingsScreen() {
                         tone="primary"
                         title="Daftar dompet"
                         subtitle="Kelola dompet pribadi, shared wallet, dan saldo aktif."
-                        onPress={() => navigation.navigate('Wallet', { screen: 'WalletList' })}
+                        onPress={() => navigation.navigate('Wallets', { screen: 'WalletList' })}
                     />
                 </SettingSection>
 
@@ -290,6 +302,36 @@ export function SettingsScreen() {
                     </View>
                     <View style={styles.divider} />
                     <SettingRow
+                        icon="motion-pause"
+                        tone="info"
+                        title="Kurangi gerakan"
+                        subtitle="Matikan animasi yang tidak esensial. Teks dan data tetap terbaca penuh."
+                        rightElement={
+                            <Switch
+                                value={reduceMotion}
+                                onValueChange={setReduceMotion}
+                                trackColor={{ false: colors.surfaceMuted, true: colors.primaryLight }}
+                                thumbColor={reduceMotion ? colors.primary : colors.surfaceElevated}
+                            />
+                        }
+                    />
+                    <View style={styles.divider} />
+                    <SettingRow
+                        icon="keyboard-outline"
+                        tone="primary"
+                        title="Tampilkan command bar"
+                        subtitle="Input '28rb kopi' di Beranda untuk mencatat tanpa membuka form."
+                        rightElement={
+                            <Switch
+                                value={showCommandBar}
+                                onValueChange={setShowCommandBar}
+                                trackColor={{ false: colors.surfaceMuted, true: colors.primaryLight }}
+                                thumbColor={showCommandBar ? colors.primary : colors.surfaceElevated}
+                            />
+                        }
+                    />
+                    <View style={styles.divider} />
+                    <SettingRow
                         icon="vibrate"
                         tone="warning"
                         title="Haptic feedback"
@@ -319,7 +361,14 @@ export function SettingsScreen() {
                         tone="info"
                         title="Transaksi berulang"
                         subtitle="Jadwalkan pemasukan atau pengeluaran rutin."
-                        onPress={() => navigation.navigate('Transactions', { screen: 'RecurringTransaction' })}
+                        onPress={() =>
+                            // Setelan kini berada di root stack (PRD §7.1), jadi
+                            // perpindahan ke tab harus lewat 'Main'.
+                            navigation.navigate('Main', {
+                                screen: 'Transactions',
+                                params: { screen: 'RecurringTransaction' },
+                            })
+                        }
                     />
                     <View style={styles.divider} />
                     <SettingRow

@@ -2,7 +2,7 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { BorderRadius } from '../../constants/theme';
-import { FontFamily, FontSize, scaleFontSize } from '../../constants/typography';
+import { FontFamily, FontSize } from '../../constants/typography';
 import { useTheme } from '../../store/useThemeStore';
 
 type BadgeTone = 'neutral' | 'primary' | 'success' | 'warning' | 'info';
@@ -44,8 +44,8 @@ export function ContextBadge({
     tone = 'neutral',
     inverse = false,
 }: ContextBadgeProps) {
-    const { colors, textSize } = useTheme();
-    const styles = React.useMemo(() => getStyles(colors, textSize), [colors, textSize]);
+    const { colors } = useTheme();
+    const styles = React.useMemo(() => getStyles(colors), [colors]);
     const palette = resolveBadgeColors(colors, tone, inverse);
 
     return (
@@ -66,7 +66,7 @@ export function ContextBadge({
     );
 }
 
-const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: ReturnType<typeof useTheme>['textSize']) =>
+const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     StyleSheet.create({
         badge: {
             flexDirection: 'row',
@@ -81,7 +81,7 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: Retu
         },
         label: {
             fontFamily: FontFamily.bodyMedium,
-            fontSize: scaleFontSize(FontSize.label, textSize),
+            fontSize: FontSize.label,
             color: colors.textSecondary,
         },
     });

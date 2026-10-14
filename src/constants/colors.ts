@@ -41,6 +41,8 @@ export const Colors = {
     surfaceGlass: 'rgba(255,255,255,0.86)',
     surfaceInset: '#E7F0EA',
     surfaceMuted: '#DBE7E0',
+    /** Overlay gelap di belakang bottom sheet / modal (PRD §8.1 `glassOverlay`). */
+    glassOverlay: 'rgba(6,20,14,0.55)',
 
     // Text hierarchy
     textPrimary: '#0D1813',
@@ -82,6 +84,7 @@ export const Colors = {
         surfaceGlass: 'rgba(16,32,26,0.88)',
         surfaceInset: '#0A1611',
         surfaceMuted: '#173028',
+        glassOverlay: 'rgba(2,10,7,0.72)',
         textPrimary: '#F3FCF7',
         textSecondary: '#A2B8AD',
         textTertiary: '#7F9589',

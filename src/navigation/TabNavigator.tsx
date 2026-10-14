@@ -1,4 +1,5 @@
-import React from 'react';
+import { HapticPattern } from '../utils/hapticPatterns';
+import React, { useCallback } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Platform } from 'react-native';
 import { createBottomTabNavigator, type BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -8,7 +9,6 @@ import Animated, {
     withSpring,
     withTiming,
 } from 'react-native-reanimated';
-import * as Haptics from 'expo-haptics';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { FontFamily, FontSize } from '../constants/typography';
@@ -21,10 +21,10 @@ import { useTheme } from '../store/useThemeStore';
 
 import { DashboardScreen } from '../screens/dashboard/DashboardScreen';
 import { TransactionStackNavigator } from './TransactionStackNavigator';
-import { WalletStackNavigator } from './WalletStackNavigator';
+import { TargetStackNavigator } from './TargetStackNavigator';
 import { ReportScreen } from '../screens/report/ReportScreen';
-import { SettingsStackNavigator } from './SettingsStackNavigator';
 import { withScreenErrorBoundary } from '../components/common/AppErrorBoundary';
+import { QuickAddSheet } from '../components/common/QuickAddSheet';
 
 // Di-hoist ke module scope agar tipe komponen stabil (tidak remount tiap render).
 const Dashboard = withScreenErrorBoundary(DashboardScreen);
@@ -34,7 +34,11 @@ const Tab = createBottomTabNavigator<TabParamList>();
 
 type TabRouteName = keyof TabParamList;
 
-const TAB_META: Record<
+/**
+ * Metadata tab dock (PRD §7.1). Diekspor agar urutan & label tab bisa diuji
+ * tanpa merender navigator.
+ */
+export const TAB_META: Record<
     TabRouteName,
     { label: string; icon: string; activeIcon: string; accent: 'primary' | 'success' | 'warning' | 'info' }
 > = {
@@ -50,10 +54,11 @@ const TAB_META: Record<
         activeIcon: 'swap-horizontal-bold',
         accent: 'success',
     },
-    Wallet: {
-        label: 'Dompet',
-        icon: 'wallet-outline',
-        activeIcon: 'wallet',
+    // PRD §7.1: tab Target menggantikan Dompet + Setelan di dock.
+    Targets: {
+        label: 'Target',
+        icon: 'target',
+        activeIcon: 'target',
         accent: 'warning',
     },
     Report: {
@@ -61,12 +66,6 @@ const TAB_META: Record<
         icon: 'chart-box-outline',
         activeIcon: 'chart-box',
         accent: 'info',
-    },
-    Settings: {
-        label: 'Setelan',
-        icon: 'cog-outline',
-        activeIcon: 'cog',
-        accent: 'primary',
     },
 };
 
@@ -121,7 +120,7 @@ function TabBarButton({
             style={styles.pressable}
             onPress={() => {
                 if (hapticEnabled) {
-                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    HapticPattern.tap();
                 }
                 onPress();
             }}
@@ -162,10 +161,94 @@ function TabBarButton({
     );
 }
 
+/**
+ * Tombol [+] di tengah tab bar (PRD §10.1 NAV-1/NAV-2).
+ *
+ * Membuka `QuickAddSheet` — jalur pencatatan visual yang berjalan berdampingan
+ * dengan command bar (PRD §7.1). Tersedia di SEMUA tab, tidak hanya Beranda.
+ */
+function QuickAddCenterButton({ onPress }: { onPress: () => void }) {
+    const { colors, hapticEnabled } = useTheme();
+    const styles = React.useMemo(() => getStyles(colors), [colors]);
+    const scale = useSharedValue(1);
+
+    const pressIn = useCallback(() => {
+        scale.value = withSpring(0.94, { damping: 14, stiffness: 240 });
+    }, [scale]);
+
+    const pressOut = useCallback(() => {
+        scale.value = withSpring(1, { damping: 14, stiffness: 240 });
+    }, [scale]);
+
+    // Hanya `transform` yang dianimasikan (PRD §9.5).
+    const animatedStyle = useAnimatedStyle(() => ({
+        transform: [{ translateY: -14 }, { scale: scale.value }],
+    }));
+
+    return (
+        <View style={styles.centerSlot} pointerEvents="box-none">
+            <Animated.View style={animatedStyle}>
+                <TouchableOpacity
+                    onPress={() => {
+                        if (hapticEnabled) HapticPattern.tap();
+                        onPress();
+                    }}
+                    onPressIn={pressIn}
+                    onPressOut={pressOut}
+                    activeOpacity={0.9}
+                    accessibilityRole="button"
+                    accessibilityLabel="Catat transaksi"
+                    accessibilityHint="Buka panel pencatatan cepat"
+                    testID="quick-add-fab"
+                    style={[
+                        styles.fab,
+                        {
+                            backgroundColor: colors.primary,
+                            borderColor: colors.surface,
+                            shadowColor: colors.shadowColor,
+                        },
+                    ]}
+                >
+                    <MaterialCommunityIcons name="plus" size={28} color={colors.textInverse} />
+                </TouchableOpacity>
+            </Animated.View>
+        </View>
+    );
+}
+
 function CustomTabBar({ state, navigation }: BottomTabBarProps) {
     const insets = useSafeAreaInsets();
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
+    const [quickAddOpen, setQuickAddOpen] = React.useState(false);
+
+    const routes = state.routes.filter((route) => route.name in TAB_META);
+    // [+] diletakkan di tengah (PRD §7.1): 2 tab kiri, sisanya di kanan.
+    const splitIndex = Math.ceil(routes.length / 2);
+
+    const renderTab = (route: (typeof routes)[number], index: number) => {
+        const isFocused = state.index === index;
+        const onPress = () => {
+            const event = navigation.emit({
+                type: 'tabPress',
+                target: route.key,
+                canPreventDefault: true,
+            });
+
+            if (!isFocused && !event.defaultPrevented) {
+                navigation.navigate(route.name as never);
+            }
+        };
+
+        return (
+            <TabBarButton
+                key={route.key}
+                routeName={route.name as TabRouteName}
+                isFocused={isFocused}
+                onPress={onPress}
+            />
+        );
+    };
 
     return (
         <View pointerEvents="box-none" style={styles.tabBarOuter}>
@@ -176,35 +259,26 @@ function CustomTabBar({ state, navigation }: BottomTabBarProps) {
                     end={{ x: 1, y: 1 }}
                     style={styles.tabBar}
                 >
-                    {state.routes.map((route, index) => {
-                        const isFocused = state.index === index;
-                        const onPress = () => {
-                            const event = navigation.emit({
-                                type: 'tabPress',
-                                target: route.key,
-                                canPreventDefault: true,
-                            });
+                    {routes.slice(0, splitIndex).map(renderTab)}
 
-                            if (!isFocused && !event.defaultPrevented) {
-                                navigation.navigate(route.name);
-                            }
-                        };
+                    <QuickAddCenterButton onPress={() => setQuickAddOpen(true)} />
 
-                        if (!(route.name in TAB_META)) {
-                            return null;
-                        }
-
-                        return (
-                            <TabBarButton
-                                key={route.key}
-                                routeName={route.name as TabRouteName}
-                                isFocused={isFocused}
-                                onPress={onPress}
-                            />
-                        );
-                    })}
+                    {routes.slice(splitIndex).map(renderTab)}
                 </LinearGradient>
             </View>
+
+            <QuickAddSheet
+                visible={quickAddOpen}
+                onClose={() => setQuickAddOpen(false)}
+                onOpenAdvanced={(initial) =>
+                    (navigation as unknown as {
+                        navigate: (name: string, params: object) => void;
+                    }).navigate('Transactions', {
+                        screen: 'AddTransaction',
+                        params: initial,
+                    })
+                }
+            />
         </View>
     );
 }
@@ -234,9 +308,8 @@ export function TabNavigator() {
         >
             <Tab.Screen name="Dashboard" component={Dashboard} />
             <Tab.Screen name="Transactions" component={TransactionStackNavigator} />
-            <Tab.Screen name="Wallet" component={WalletStackNavigator} />
+            <Tab.Screen name="Targets" component={TargetStackNavigator} />
             <Tab.Screen name="Report" component={Report} />
-            <Tab.Screen name="Settings" component={SettingsStackNavigator} />
         </Tab.Navigator>
     );
 }
@@ -272,6 +345,23 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
         },
         pressable: {
             flex: 1,
+        },
+centerSlot: {
+            width: 64,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+fab: {
+            width: 52,
+            height: 52,
+            borderRadius: BorderRadius.full,
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderWidth: 3,
+            shadowOffset: { width: 0, height: 6 },
+            shadowOpacity: 0.24,
+            shadowRadius: 12,
+            elevation: 8,
         },
         tabButton: {
             minHeight: 66,

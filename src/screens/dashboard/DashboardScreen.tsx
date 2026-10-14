@@ -1,15 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, Text, Pressable, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
-import { BorderRadius } from '../../constants/theme';
-import { FontFamily, FontSize, Typography } from '../../constants/typography';
-import { formatCurrency } from '../../utils/currency';
-import { formatDateLong } from '../../utils/date';
-import { getGoalComputedMeta } from '../../utils/goalSharing';
+import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useScreenLayout } from '../../hooks/useScreenLayout';
+import { formatDateLong } from '../../utils/date';
+import { buildAttentionItems } from '../../utils/attention';
 import { useAuthStore } from '../../store/useAuthStore';
+import { useBudgetStore } from '../../store/useBudgetStore';
 import { useCategoryStore } from '../../store/useCategoryStore';
 import { useDebtStore } from '../../store/useDebtStore';
 import { useNotificationStore } from '../../store/useNotificationStore';
@@ -19,58 +17,43 @@ import { useTheme } from '../../store/useThemeStore';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useWalletStore } from '../../store/useWalletStore';
 import type { DashboardNavigationProp } from '../../types/navigation';
-import { useInsights } from '../../hooks/useInsights';
 import { AppScreenHeader } from '../../components/common/AppScreenHeader';
 import { ContextBadge } from '../../components/common/ContextBadge';
-import { HeroSummaryCard } from '../../components/common/HeroSummaryCard';
-import { InsightCard } from '../../components/common/InsightCard';
-import { InsightPanel } from '../../components/common/InsightPanel';
 import { ScreenShell } from '../../components/common/ScreenShell';
-import { SectionHeader } from '../../components/common/SectionHeader';
-import { EmptyState } from '../../components/common/EmptyState';
-import { SavingGoalCard } from '../../components/saving/SavingGoalCard';
-import { DebtCard } from '../../components/debt/DebtCard';
-import { TransactionItem } from '../../components/transaction/TransactionItem';
-import { ProfileSwitcher } from '../../components/profile/ProfileSwitcher';
-import { SavingGoalCardSkeleton, TransactionItemSkeleton, Skeleton } from '../../components/common/SkeletonLoader';
+import { BentoGrid } from '../../components/common/BentoGrid';
+import { CommandBar } from '../../components/common/CommandBar';
+import { ContextSheet } from '../../components/common/ContextSheet';
+import { HeroBentoTile } from '../../components/common/HeroBentoTile';
+import { RecentTransactionsBentoTile } from '../../components/common/RecentTransactionsBentoTile';
+import { SparklineBentoTile, type CashflowRange } from '../../components/bento/SparklineBentoTile';
+import { BudgetRingBentoTile } from '../../components/bento/BudgetRingBentoTile';
+import { GoalProgressBentoTile } from '../../components/bento/GoalProgressBentoTile';
+import { AttentionBentoTile } from '../../components/bento/AttentionBentoTile';
+import { BorderRadius } from '../../constants/theme';
+import { MotionTokens } from '../../motion';
 
-interface QuickAction {
-    id: string;
-    label: string;
-    icon: string;
-    tone: 'primary' | 'success' | 'warning';
-    onPress: () => void;
-}
-
-function QuickActionCard({ item }: { item: QuickAction }) {
-    const { colors } = useTheme();
-    const styles = React.useMemo(() => getStyles(colors), [colors]);
-    const toneMap = {
-        primary: { bg: colors.primaryBg, icon: colors.primary },
-        success: { bg: colors.successBg, icon: colors.success },
-        warning: { bg: colors.warningBg, icon: colors.warning },
-    };
-    const palette = toneMap[item.tone];
-
-    return (
-        <TouchableOpacity style={styles.quickActionCard} onPress={item.onPress} activeOpacity={0.9}>
-            <View style={[styles.quickActionIcon, { backgroundColor: palette.bg }]}>
-                <MaterialCommunityIcons name={item.icon as any} size={24} color={palette.icon} />
-            </View>
-            <Text style={styles.quickActionLabel}>{item.label}</Text>
-        </TouchableOpacity>
-    );
-}
-
+/**
+ * Beranda — Bento Pulse + Command Bar (PRD §13.3).
+ *
+ * Berbeda dari versi lama yang menumpuk 6 seksi dalam scroll linier (temuan
+ * U2), layar ini memakai grid bento: saldo, arus kas, anggaran, target, dan
+ * transaksi terbaru terbaca tanpa scroll panjang.
+ *
+ * Command bar hanya muncul di tab ini (PRD §10.3 CMD-1 / NAV-7) karena
+ * `CommandBar` dirender di dalam Beranda, bukan sebagai overlay global.
+ */
 export function DashboardScreen() {
     const navigation = useNavigation<DashboardNavigationProp>();
     const { colors } = useTheme();
     const { contentBottomSpacing } = useScreenLayout();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
+
     const user = useAuthStore((state) => state.user);
     const { profiles, activeProfileId, loadProfiles } = useProfileStore();
     const activeProfile = profiles.find((profile) => profile.id === activeProfileId);
     const [refreshing, setRefreshing] = useState(false);
+    const [contextOpen, setContextOpen] = useState(false);
+    const [cashflowRange, setCashflowRange] = useState<CashflowRange>('30H');
 
     const {
         recentTransactions,
@@ -78,45 +61,35 @@ export function DashboardScreen() {
         totalExpense,
         isLoading: txLoading,
         loadRecent,
+        loadStreak,
         refreshSummary,
-        removeTransaction,
     } = useTransactionStore();
     const { goals, activeGoals, isLoading: savingLoading, loadGoals } = useSavingStore();
-    const { debts, summary: debtSummary, isLoading: debtLoading, loadDebts, loadSummary } = useDebtStore();
+    const { debts, loadDebts, loadSummary } = useDebtStore();
+    const { budgets, isLoading: budgetLoading, loadBudgets } = useBudgetStore();
     const { wallets, totalBalance, loadWallets } = useWalletStore();
     const { unreadCount, loadUnreadCount } = useNotificationStore();
     const loadCategories = useCategoryStore((state) => state.loadCategories);
     const categoryCount = useCategoryStore((state) => state.categories.length);
-    const { insights, isLoading: insightLoading, refresh: refreshInsights } = useInsights();
-    const topInsight = insights[0];
 
-    const sharedGoalsCount = useMemo(
-        () =>
-            activeGoals.filter((goal) => {
-                const wallet = wallets.find((item) => item.id === goal.wallet_id);
-                return getGoalComputedMeta(goal, wallet, activeProfileId).isSharedGoal;
-            }).length,
-        [activeGoals, activeProfileId, wallets],
-    );
-    const sharedWalletCount = useMemo(
-        () => wallets.filter((wallet) => wallet.profile_id && wallet.profile_id !== activeProfileId).length,
-        [activeProfileId, wallets],
-    );
     const netBalance = totalIncome - totalExpense;
-    const activeDebts = useMemo(() => debts.filter((debt) => debt.status === 'active'), [debts]);
 
     const loadAll = useCallback(async () => {
-        await loadProfiles();
+        // Semua load paralel: tiap query sudah memfilter sendiri lewat
+        // activeProfileId, jadi loadProfiles bukan prasyarat store lain.
         await Promise.all([
+            loadProfiles(),
             loadRecent(),
+            loadStreak(),
             refreshSummary(),
             loadGoals(),
             loadWallets(),
             loadUnreadCount(),
             loadDebts(),
             loadSummary(),
+            loadBudgets(),
         ]);
-    }, [loadDebts, loadGoals, loadProfiles, loadRecent, loadSummary, loadUnreadCount, loadWallets, refreshSummary]);
+    }, [loadBudgets, loadDebts, loadGoals, loadProfiles, loadRecent, loadStreak, loadSummary, loadUnreadCount, loadWallets, refreshSummary]);
 
     useEffect(() => {
         loadAll().catch((error) => console.error('Dashboard load failed:', error));
@@ -131,260 +104,182 @@ export function DashboardScreen() {
     const onRefresh = async () => {
         setRefreshing(true);
         try {
-            await Promise.all([loadAll(), refreshInsights()]);
+            await loadAll();
         } finally {
             setRefreshing(false);
         }
     };
 
-    const quickActions: QuickAction[] = [
-        {
-            id: 'income',
-            label: 'Catat pemasukan',
-            icon: 'arrow-up-circle-outline',
-            tone: 'success',
-            onPress: () => navigation.navigate('Transactions', { screen: 'AddTransaction', params: { type: 'income' } }),
-        },
-        {
-            id: 'expense',
-            label: 'Catat pengeluaran',
-            icon: 'arrow-down-circle-outline',
-            tone: 'warning',
-            onPress: () => navigation.navigate('Transactions', { screen: 'AddTransaction', params: { type: 'expense' } }),
-        },
-        {
-            id: 'saving',
-            label: 'Buat target',
-            icon: 'bullseye-arrow',
-            tone: 'primary',
-            onPress: () => navigation.navigate('Savings', { screen: 'AddSavingGoal' }),
-        },
-    ];
+    // HOME-5: item "perlu perhatian". Tile disembunyikan sendiri saat kosong.
+    const attentionItems = useMemo(
+        () =>
+            buildAttentionItems({
+                debts,
+                budgets,
+                goals: activeGoals,
+                onPressDebt: (id) =>
+                    navigation.navigate('Targets', { screen: 'DebtDetail', params: { debtId: id } }),
+                onPressGoal: (id) =>
+                    navigation.navigate('Targets', { screen: 'SavingDetail', params: { goalId: id } }),
+            }),
+        [activeGoals, budgets, debts, navigation]
+    );
+
+    const contextLabel = useMemo(() => {
+        const parts = [activeProfile?.name, wallets.length ? `${wallets.length} dompet` : null].filter(Boolean);
+        return parts.length ? parts.join(' · ') : undefined;
+    }, [activeProfile?.name, wallets.length]);
+
+    const goTransactions = useCallback(
+        () => navigation.navigate('Transactions', { screen: 'TransactionList' }),
+        [navigation]
+    );
 
     return (
         <ScreenShell topInset={false} bottomInset surfaceVariant="alt">
             <AppScreenHeader
                 title={`Halo, ${user?.name ? user.name.split(' ')[0] : 'Kawan'}`}
                 subtitle={formatDateLong(Date.now())}
-                rightAction={{
-                    icon: 'bell-outline',
-                    label: 'Buka notifikasi',
-                    onPress: () => navigation.navigate('Settings', { screen: 'Notifications' } as never),
-                }}
+                // PRD §7.1 / NAV-3: ketuk avatar membuka sheet konteks. Dompet,
+                // Notifikasi, dan Setelan tidak lagi ada di dock tab.
+                rightSlot={
+                    <Pressable
+                        onPress={() => setContextOpen(true)}
+                        accessibilityRole="button"
+                        accessibilityLabel="Buka menu konteks"
+                        accessibilityHint="Ganti profil, buka dompet, notifikasi, dan setelan"
+                        testID="context-sheet-trigger"
+                        style={[
+                            styles.avatarBtn,
+                            { backgroundColor: colors.primaryBg, borderColor: colors.border },
+                        ]}
+                    >
+                        <MaterialCommunityIcons name="account" size={20} color={colors.primary} />
+                        {unreadCount > 0 ? (
+                            <View style={[styles.avatarDot, { backgroundColor: colors.danger }]} />
+                        ) : null}
+                    </Pressable>
+                }
                 contextBadges={
                     <>
-                        {activeProfile ? <ContextBadge icon="account-circle-outline" label={activeProfile.name} tone="primary" /> : null}
-                        <ContextBadge icon="wallet-outline" label={`${wallets.length} dompet`} tone="neutral" />
-                        {sharedWalletCount > 0 ? (
-                            <ContextBadge icon="account-group-outline" label={`${sharedWalletCount} bersama`} tone="info" />
+                        {activeProfile ? (
+                            <ContextBadge icon="account-circle-outline" label={activeProfile.name} tone="primary" />
+                        ) : null}
+                        {unreadCount > 0 ? (
+                            <ContextBadge icon="bell-badge-outline" label={`${unreadCount} belum dibaca`} tone="warning" />
                         ) : null}
                     </>
                 }
                 variant="transparent"
             />
 
+            <ContextSheet
+                visible={contextOpen}
+                onClose={() => setContextOpen(false)}
+                onOpenWallets={() => navigation.navigate('Wallets', { screen: 'WalletList' })}
+                onOpenNotifications={() => navigation.navigate('Settings', { screen: 'Notifications' })}
+                onOpenSettings={() => navigation.navigate('Settings', { screen: 'SettingsMain' })}
+                onOpenProfile={() => navigation.navigate('Settings', { screen: 'Profile' })}
+            />
+
             <ScrollView
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={[styles.content, { paddingBottom: contentBottomSpacing }]}
                 refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
+                keyboardShouldPersistTaps="handled"
             >
-                <Animated.View entering={FadeInDown.delay(40).springify()} style={styles.sectionGap}>
-                    <View style={styles.profileRow}>
-                        <ProfileSwitcher />
-                        {unreadCount > 0 ? <ContextBadge icon="bell-badge-outline" label={`${unreadCount} belum dibaca`} tone="warning" /> : null}
-                    </View>
+                {/* HOME-7: chip konteks geser di atas grid. */}
+                <Animated.View entering={FadeInDown.duration(MotionTokens.duration.normal)} style={styles.contextRow}>
+                    {activeProfile ? (
+                        <ContextBadge icon="account-circle-outline" label={activeProfile.name} tone="primary" />
+                    ) : null}
+                    <ContextBadge icon="calendar-month-outline" label={formatDateLong(Date.now())} tone="neutral" />
+                    {wallets.length > 0 ? (
+                        <ContextBadge icon="wallet-outline" label={`${wallets.length} dompet`} tone="neutral" />
+                    ) : null}
+                </Animated.View>
 
-                    <HeroSummaryCard
-                        eyebrow="Ringkasan Hari Ini"
-                        title="Saldo total lintas dompet"
-                        value={formatCurrency(totalBalance)}
-                        description={
-                            netBalance >= 0
-                                ? 'Arus kas bulan ini masih positif. Waktu yang bagus untuk lanjutkan target utama.'
-                                : 'Pengeluaran sedang lebih tinggi dari pemasukan bulan ini. Perlu cek kategori yang paling aktif.'
+                <BentoGrid>
+                    {/* HOME-1: ubin hero, span 2. */}
+                    <HeroBentoTile
+                        width="full"
+                        balance={totalBalance}
+                        monthDelta={netBalance}
+                        wallets={wallets}
+                        contextLabel={contextLabel}
+                        onPress={() => navigation.navigate('Report')}
+                    />
+
+                    {/* HOME-2: ubin arus kas + sparkline, span 2. */}
+                    <SparklineBentoTile
+                        width="full"
+                        transactions={recentTransactions}
+                        range={cashflowRange}
+                        onChangeRange={setCashflowRange}
+                        onPress={() => navigation.navigate('Report')}
+                    />
+
+                    {/* HOME-3 + HOME-4: sebaris ring anggaran + target, span 1. */}
+                    <BudgetRingBentoTile
+                        width="half"
+                        budgets={budgets}
+                        onPress={() => navigation.navigate('Targets', { screen: 'TargetHub' })}
+                    />
+
+                    <GoalProgressBentoTile
+                        width="half"
+                        goals={activeGoals}
+                        wallets={wallets}
+                        activeProfileId={activeProfileId}
+                        onPress={() => navigation.navigate('Targets', { screen: 'TargetHub' })}
+                    />
+
+                    {/* HOME-5: kondisional — tile menyembunyikan diri saat kosong. */}
+                    {attentionItems.length > 0 ? (
+                        <AttentionBentoTile
+                            width="full"
+                            items={attentionItems}
+                            onPressSeeAll={() => navigation.navigate('Targets', { screen: 'TargetHub' })}
+                        />
+                    ) : null}
+
+                    {/* HOME-6: ubin transaksi terbaru, span 2. */}
+                    <RecentTransactionsBentoTile
+                        width="full"
+                        transactions={recentTransactions}
+                        isLoading={txLoading}
+                        onPressSeeAll={goTransactions}
+                        onPressTransaction={(id) =>
+                            navigation.navigate('Transactions', {
+                                screen: 'TransactionDetail',
+                                params: { transactionId: id },
+                            })
                         }
-                        icon="wallet-outline"
-                        badges={
-                            <>
-                                <ContextBadge icon="piggy-bank-outline" label={`${goals.length} target`} inverse />
-                                <ContextBadge icon="credit-card-multiple-outline" label={`${wallets.length} dompet`} inverse />
-                                {sharedGoalsCount > 0 ? (
-                                    <ContextBadge icon="account-group-outline" label={`${sharedGoalsCount} target bersama`} inverse />
-                                ) : null}
-                            </>
-                        }
-                        stats={[
-                            { label: 'Pemasukan', value: formatCurrency(totalIncome), icon: 'arrow-up' },
-                            { label: 'Pengeluaran', value: formatCurrency(totalExpense), icon: 'arrow-down' },
-                        ]}
-                        ctaLabel="Buka insight keuangan"
-                        onPressCta={() => navigation.navigate('Report')}
                     />
-                </Animated.View>
+                </BentoGrid>
 
-                <Animated.View entering={FadeInDown.delay(80).springify()} style={styles.sectionGap}>
-                    <SectionHeader
-                        title="Aksi cepat"
-                        subtitle="Tiga pintu masuk utama untuk menjaga ritme harian tetap cepat."
-                    />
-                    <View style={styles.quickActionGrid}>
-                        {quickActions.map((item) => (
-                            <QuickActionCard key={item.id} item={item} />
-                        ))}
+                {/* CMD-1: command bar hanya di tab Beranda, di atas tab bar. */}
+                <CommandBar
+                    onAdvancedSubmit={(parsed) =>
+                        navigation.navigate('Transactions', {
+                            screen: 'AddTransaction',
+                            params: {
+                                type: parsed.type,
+                                amount: parsed.amount,
+                                category: parsed.category,
+                                note: parsed.description,
+                            },
+                        })
+                    }
+                />
+
+                {/* Loading anggaran/target ditampilkan lewat skeleton ubin
+                    agar bentuk grid tetap stabil (PRD §8.5). */}
+                {(budgetLoading || savingLoading) && budgets.length === 0 && activeGoals.length === 0 ? (
+                    <View style={styles.loadingNote}>
+                        <Text style={styles.loadingNoteText}>Menyiapkan data anggaran & target…</Text>
                     </View>
-                </Animated.View>
-
-                <Animated.View entering={FadeInDown.delay(120).springify()} style={styles.sectionGap}>
-                    {insightLoading ? (
-                        <Skeleton height={140} borderRadius={24} />
-                    ) : topInsight ? (
-                        <InsightCard
-                            insight={topInsight}
-                            actionLabel="Buka detail insight"
-                            onAction={() => navigation.navigate('InsightDetail')}
-                        />
-                    ) : (
-                        <InsightPanel
-                            title="Belum ada insight"
-                            description="Belum ada transaksi yang cukup untuk dibaca. Catat transaksi dulu supaya pola pengeluaranmu mulai terbentuk."
-                            actionLabel="Catat transaksi"
-                            onAction={() =>
-                                navigation.navigate('Transactions', {
-                                    screen: 'AddTransaction',
-                                    params: { type: 'expense' },
-                                })
-                            }
-                        />
-                    )}
-                </Animated.View>
-
-                <Animated.View entering={FadeInUp.delay(160).springify()} style={styles.sectionGap}>
-                    <SectionHeader
-                        title="Target tabungan"
-                        subtitle="Target yang sedang bergerak sekarang, lengkap dengan konteks personal atau shared."
-                        actionLabel="Lihat semua"
-                        onAction={() => navigation.navigate('Savings', { screen: 'SavingList' })}
-                    />
-
-                    {savingLoading ? (
-                        <View style={styles.cardList}>
-                            <SavingGoalCardSkeleton />
-                            <SavingGoalCardSkeleton />
-                        </View>
-                    ) : activeGoals.length === 0 ? (
-                        <EmptyState
-                            icon="piggy-bank-outline"
-                            title="Belum ada target aktif"
-                            description="Mulai dari satu target utama dulu supaya dashboard punya alasan yang jelas untuk dipantau setiap hari."
-                            actionLabel="Buat target"
-                            onAction={() => navigation.navigate('Savings', { screen: 'AddSavingGoal' })}
-                        />
-                    ) : (
-                        <View style={styles.cardList}>
-                            {activeGoals.slice(0, 2).map((goal, index) => (
-                                <SavingGoalCard
-                                    key={goal.id}
-                                    goal={goal}
-                                    animationDelay={index * 70}
-                                    onPress={() => navigation.navigate('Savings', { screen: 'SavingDetail', params: { goalId: goal.id } })}
-                                    onAddSaving={() =>
-                                        navigation.navigate('Savings', { screen: 'SavingDetail', params: { goalId: goal.id } })
-                                    }
-                                />
-                            ))}
-                        </View>
-                    )}
-                </Animated.View>
-
-                <Animated.View entering={FadeInUp.delay(200).springify()} style={styles.sectionGap}>
-                    <SectionHeader
-                        title="Utang & Piutang"
-                        subtitle={
-                            debtSummary && (debtSummary.activeCount > 0 || debtSummary.paidCount > 0)
-                                ? `Sisa utang ${formatCurrency(debtSummary.totalDebt)}${
-                                      debtSummary.overdueCount > 0
-                                          ? ` · ${debtSummary.overdueCount} lewat jatuh tempo`
-                                          : ''
-                                  }.`
-                                : 'Pantau sisa kewajiban dan siapa yang masih meminjam uangmu.'
-                        }
-                        actionLabel="Kelola"
-                        onAction={() => navigation.navigate('Transactions', { screen: 'DebtList' })}
-                    />
-
-                    {debtLoading ? (
-                        <View style={styles.cardList}>
-                            <Skeleton height={148} borderRadius={24} />
-                            <Skeleton height={148} borderRadius={24} />
-                        </View>
-                    ) : activeDebts.length === 0 ? (
-                        <EmptyState
-                            icon="hand-coin-outline"
-                            title="Belum ada utang maupun piutang"
-                            description="Catat utang atau piutang supaya sisa kewajiban tidak terlupakan sampai jatuh tempo."
-                            actionLabel="Catat utang"
-                            onAction={() => navigation.navigate('Transactions', { screen: 'AddDebt' })}
-                            compact
-                        />
-                    ) : (
-                        <View style={styles.cardList}>
-                            {activeDebts.slice(0, 2).map((debt, index) => (
-                                <DebtCard
-                                    key={debt.id}
-                                    debt={debt}
-                                    animationDelay={index * 70}
-                                    onPress={() =>
-                                        navigation.navigate('Transactions', {
-                                            screen: 'DebtDetail',
-                                            params: { debtId: debt.id },
-                                        })
-                                    }
-                                />
-                            ))}
-                        </View>
-                    )}
-                </Animated.View>
-
-                <Animated.View entering={FadeInUp.delay(220).springify()} style={styles.sectionGap}>
-                    <SectionHeader
-                        title="Transaksi terbaru"
-                        subtitle="Pantau apa yang baru berubah sebelum kamu pindah ke layar transaksi penuh."
-                        actionLabel="Lihat semua"
-                        onAction={() => navigation.navigate('Transactions', { screen: 'TransactionList' })}
-                    />
-
-                    <View style={styles.transactionPanel}>
-                        {txLoading ? (
-                            <>
-                                <TransactionItemSkeleton />
-                                <TransactionItemSkeleton />
-                            </>
-                        ) : recentTransactions.length === 0 ? (
-                            <EmptyState
-                                icon="receipt-text-outline"
-                                title="Belum ada transaksi"
-                                description="Catatan pertama akan langsung membuat dashboard lebih hidup dan laporan lebih berguna."
-                                actionLabel="Tambah transaksi"
-                                onAction={() => navigation.navigate('Transactions', { screen: 'AddTransaction' })}
-                                compact
-                            />
-                        ) : (
-                            recentTransactions.map((transaction, index) => (
-                                <View key={transaction.id}>
-                                    <TransactionItem
-                                        transaction={transaction}
-                                        onDelete={removeTransaction}
-                                        onEdit={(id) => navigation.navigate('Transactions', { screen: 'AddTransaction', params: { editId: id } })}
-                                        onPress={(item) =>
-                                            navigation.navigate('Transactions', { screen: 'TransactionDetail', params: { transactionId: item.id } })
-                                        }
-                                    />
-                                    {index < recentTransactions.length - 1 ? <View style={styles.separator} /> : null}
-                                </View>
-                            ))
-                        )}
-                    </View>
-                </Animated.View>
+                ) : null}
             </ScrollView>
         </ScreenShell>
     );
@@ -394,65 +289,36 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     StyleSheet.create({
         content: {
             paddingHorizontal: 20,
-            gap: 20,
-        },
-        sectionGap: {
             gap: 14,
         },
-        profileRow: {
+        contextRow: {
             flexDirection: 'row',
             alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-        },
-        quickActionGrid: {
-            flexDirection: 'row',
+            gap: 8,
             flexWrap: 'wrap',
-            gap: 12,
         },
-        quickActionCard: {
-            flexGrow: 1,
-            flexBasis: '30%',
-            backgroundColor: colors.panelSurface,
-            borderWidth: 1,
-            borderColor: colors.border,
-            borderRadius: BorderRadius['4xl'],
-            padding: 16,
-            gap: 12,
-            shadowColor: colors.shadowColor,
-            shadowOffset: { width: 0, height: 8 },
-            shadowOpacity: 0.08,
-            shadowRadius: 18,
-            elevation: 3,
-        },
-        quickActionIcon: {
-            width: 50,
-            height: 50,
-            borderRadius: BorderRadius['2xl'],
+        avatarBtn: {
+            width: 40,
+            height: 40,
+            borderRadius: BorderRadius.full,
             alignItems: 'center',
             justifyContent: 'center',
-        },
-        quickActionLabel: {
-            fontFamily: FontFamily.bodyBold,
-            fontSize: FontSize.body,
-            lineHeight: 20,
-            color: colors.textPrimary,
-        },
-        cardList: {
-            gap: 12,
-        },
-        transactionPanel: {
-            backgroundColor: colors.panelSurface,
             borderWidth: 1,
-            borderColor: colors.border,
-            borderRadius: BorderRadius['4xl'],
-            padding: 8,
-            overflow: 'hidden',
         },
-        separator: {
-            height: 1,
-            backgroundColor: colors.divider,
-            marginLeft: 64,
-            marginRight: 12,
+        avatarDot: {
+            position: 'absolute',
+            top: 6,
+            right: 6,
+            width: 8,
+            height: 8,
+            borderRadius: BorderRadius.full,
+        },
+        loadingNote: {
+            alignItems: 'center',
+            paddingVertical: 8,
+        },
+        loadingNoteText: {
+            color: colors.textTertiary,
+            fontSize: 12,
         },
     });

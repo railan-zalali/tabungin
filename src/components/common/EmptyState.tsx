@@ -2,7 +2,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, ViewStyle } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { FontFamily, FontSize, scaleFontSize } from '../../constants/typography';
+import { FontFamily, FontSize } from '../../constants/typography';
 import { Button } from './Button';
 import { useTheme } from '../../store/useThemeStore';
 import { BorderRadius } from '../../constants/theme';
@@ -34,8 +34,8 @@ export function EmptyState({
     compact = false,
     actionVariant = 'primary',
 }: EmptyStateProps) {
-    const { colors, textSize } = useTheme();
-    const styles = React.useMemo(() => getStyles(colors, textSize), [colors, textSize]);
+    const { colors } = useTheme();
+    const styles = React.useMemo(() => getStyles(colors), [colors]);
     const toneMap = {
         default: { accent: colors.primary, bg: colors.panelSurface },
         success: { accent: colors.success, bg: colors.successSurface },
@@ -95,7 +95,7 @@ export function EmptyState({
     );
 }
 
-const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: ReturnType<typeof useTheme>['textSize']) => StyleSheet.create({
+const getStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet.create({
     container: {
         alignItems: 'center',
         justifyContent: 'center',
@@ -147,13 +147,13 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: Retu
     },
     title: {
         fontFamily: FontFamily.headingMedium,
-        fontSize: scaleFontSize(FontSize.h3, textSize),
+        fontSize: FontSize.h3,
         color: colors.textPrimary,
         textAlign: 'center',
     },
     description: {
         fontFamily: FontFamily.body,
-        fontSize: scaleFontSize(FontSize.body, textSize),
+        fontSize: FontSize.body,
         color: colors.textSecondary,
         textAlign: 'center',
         lineHeight: 22,

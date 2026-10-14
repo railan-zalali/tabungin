@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { FontFamily, FontSize, Typography, scaleFontSize } from '../../constants/typography';
+import { FontFamily, FontSize, Typography } from '../../constants/typography';
 import { useTheme } from '../../store/useThemeStore';
 
 interface SectionHeaderProps {
@@ -11,8 +11,8 @@ interface SectionHeaderProps {
 }
 
 export function SectionHeader({ title, subtitle, actionLabel, onAction }: SectionHeaderProps) {
-    const { colors, textSize } = useTheme();
-    const styles = React.useMemo(() => getStyles(colors, textSize), [colors, textSize]);
+    const { colors } = useTheme();
+    const styles = React.useMemo(() => getStyles(colors), [colors]);
 
     return (
         <View style={styles.wrapper}>
@@ -29,7 +29,7 @@ export function SectionHeader({ title, subtitle, actionLabel, onAction }: Sectio
     );
 }
 
-const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: ReturnType<typeof useTheme>['textSize']) =>
+const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     StyleSheet.create({
         wrapper: {
             flexDirection: 'row',
@@ -42,18 +42,18 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: Retu
         },
         title: {
             ...Typography.h2,
-            fontSize: scaleFontSize(FontSize.h2, textSize),
+            fontSize: FontSize.h2,
             color: colors.textPrimary,
         },
         subtitle: {
             fontFamily: FontFamily.body,
-            fontSize: scaleFontSize(FontSize.caption, textSize),
+            fontSize: FontSize.caption,
             color: colors.textSecondary,
             marginTop: 4,
         },
         actionLabel: {
             fontFamily: FontFamily.bodyBold,
-            fontSize: scaleFontSize(FontSize.body, textSize),
+            fontSize: FontSize.body,
             color: colors.primary,
         },
     });

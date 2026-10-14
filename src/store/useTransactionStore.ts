@@ -6,6 +6,7 @@ import {
     fetchTransactionsTotals,
     fetchTransactionById,
     fetchRecentTransactions,
+    fetchTransactionDates,
     insertTransaction,
     updateTransaction,
     deleteTransaction,
@@ -15,6 +16,7 @@ import {
 } from '../database/transactionQueries';
 import type { TransactionTotals } from '../database/transactionQueries';
 import { isSameDay, startOfDay, endOfDay } from '../utils/date';
+import { calculateStreak, type StreakResult } from '../utils/streakCalculator';
 import { useWalletStore } from './useWalletStore';
 import { useProfileStore } from './useProfileStore';
 import { useAuthStore } from './useAuthStore';
@@ -40,11 +42,14 @@ interface TransactionState {
     totalIncome: number;
     totalExpense: number;
     currentBalance: number;
+    /** Streak pencatatan harian (Konsep C §C.1.6). */
+    streak: StreakResult;
 
     // Actions
     loadTransactions: (filter?: TransactionFilter) => Promise<void>;
     loadMoreTransactions: () => Promise<void>;
     loadRecent: () => Promise<void>;
+    loadStreak: () => Promise<void>;
     addTransaction: (data: Omit<Transaction, 'id' | 'created_at'> & { wallet_id?: string }) => Promise<Transaction>;
     editTransaction: (id: string, data: Partial<Omit<Transaction, 'id' | 'created_at'>>) => Promise<void>;
     removeTransaction: (id: string) => Promise<void>;
@@ -71,6 +76,7 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
     totalIncome: 0,
     totalExpense: 0,
     currentBalance: 0,
+    streak: { current: 0, best: 0, loggedToday: false },
 
     loadTransactions: async (filter?: TransactionFilter) => {
         set({ isLoading: true });
@@ -120,11 +126,19 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
         set({ recentTransactions: data });
     },
 
+    loadStreak: async () => {
+        const profileId = useProfileStore.getState().activeProfileId;
+        const userEmail = useAuthStore.getState().user?.email;
+        const dates = await fetchTransactionDates(profileId || undefined, userEmail || undefined);
+        set({ streak: calculateStreak(dates) });
+    },
+
     addTransaction: async (data) => {
         const transaction = await insertTransaction(data);
         await get().loadTransactions();
         await get().loadRecent();
         await get().refreshSummary();
+        await get().loadStreak();
         // Refresh saldo wallet
         await useWalletStore.getState().loadWallets();
         syncDatabase().catch(console.error);
@@ -136,6 +150,7 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
         await get().loadTransactions();
         await get().loadRecent();
         await get().refreshSummary();
+        await get().loadStreak();
         // Refresh saldo wallet (jika ada perubahan wallet atau amount - TODO: handle complex logic)
         await useWalletStore.getState().loadWallets();
         syncDatabase().catch(console.error);
@@ -148,6 +163,7 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
             recentTransactions: state.recentTransactions.filter((t) => t.id !== id),
         }));
         await get().refreshSummary();
+        await get().loadStreak();
         // Refresh saldo wallet
         await useWalletStore.getState().loadWallets();
         syncDatabase().catch(console.error);

@@ -24,7 +24,19 @@ import type { SavingNavigationProp } from '../../types/navigation';
 
 type FilterTab = 'all' | 'personal' | 'shared' | 'completed';
 
-export function SavingListScreen() {
+interface SavingListScreenProps {
+    /**
+     * Mode sematan untuk tab Target (PRD §10.5 TGT-1).
+     *
+     * Saat `true`, layar tidak merender `ScreenShell`/`AppScreenHeader`-nya
+     * sendiri karena host tab Target sudah menyediakan header + segmented
+     * control. Tanpa ini akan terjadi dua header dan dua latar bertumpuk.
+     * Default `false` supaya deep link & stack lama tidak berubah.
+     */
+    embedded?: boolean;
+}
+
+export function SavingListScreen({ embedded = false }: SavingListScreenProps = {}) {
     const navigation = useNavigation<SavingNavigationProp<'SavingList'>>();
     const { colors } = useTheme();
     const { contentBottomSpacing } = useScreenLayout();
@@ -83,20 +95,28 @@ export function SavingListScreen() {
     const totalSaved = goals.reduce((sum, goal) => sum + goal.current_amount, 0);
     const totalTarget = goals.reduce((sum, goal) => sum + goal.target_amount, 0);
 
+    const Header = embedded ? null : (
+        <AppScreenHeader
+            title="Target tabungan"
+            subtitle="Pisahkan konteks personal, shared wallet, dan target yang sudah selesai."
+            showBack
+            onBackPress={() => navigation.goBack()}
+            rightAction={{
+                icon: 'plus',
+                label: 'Buat target',
+                onPress: () => navigation.navigate('AddSavingGoal'),
+            }}
+            variant="transparent"
+        />
+    );
+
+    // Saat disematkan, host sudah menyediakan shell + header.
+    const Root = embedded ? View : ScreenShell;
+    const rootProps = embedded ? { style: styles.embeddedRoot } : { topInset: false, bottomInset: true, surfaceVariant: 'alt' as const };
+
     return (
-        <ScreenShell topInset={false} bottomInset surfaceVariant="alt">
-            <AppScreenHeader
-                title="Target tabungan"
-                subtitle="Pisahkan konteks personal, shared wallet, dan target yang sudah selesai."
-                showBack
-                onBackPress={() => navigation.goBack()}
-                rightAction={{
-                    icon: 'plus',
-                    label: 'Buat target',
-                    onPress: () => navigation.navigate('AddSavingGoal'),
-                }}
-                variant="transparent"
-            />
+        <Root {...rootProps}>
+            {Header}
 
             <ScrollView
                 showsVerticalScrollIndicator={false}
@@ -184,7 +204,7 @@ export function SavingListScreen() {
                     </View>
                 )}
             </ScrollView>
-        </ScreenShell>
+        </Root>
     );
 }
 
@@ -212,5 +232,8 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
         },
         emptyWrap: {
             paddingTop: 8,
+        },
+        embeddedRoot: {
+            flex: 1,
         },
     });

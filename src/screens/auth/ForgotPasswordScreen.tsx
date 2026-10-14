@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import * as Haptics from 'expo-haptics';
+import { HapticPattern } from '../../utils/hapticPatterns';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { AuthScreenLayout } from '../../components/common/AuthScreenLayout';
@@ -23,7 +23,7 @@ export function ForgotPasswordScreen() {
         const emailError = validateEmail(email);
         if (emailError) {
             setError(emailError);
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+            HapticPattern.error();
             return;
         }
 
@@ -33,7 +33,7 @@ export function ForgotPasswordScreen() {
             if (result.success) {
                 setIsSuccess(true);
                 setError(undefined);
-                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                HapticPattern.success();
             } else {
                 setError(result.error || 'Link reset belum berhasil dikirim.');
             }

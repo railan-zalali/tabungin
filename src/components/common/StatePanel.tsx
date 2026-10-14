@@ -2,7 +2,7 @@ import React from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { BorderRadius } from '../../constants/theme';
-import { FontFamily, FontSize, scaleFontSize } from '../../constants/typography';
+import { FontFamily, FontSize } from '../../constants/typography';
 import { useTheme } from '../../store/useThemeStore';
 import { Button } from './Button';
 
@@ -27,8 +27,8 @@ export function StatePanel({
     actionLabel,
     onAction,
 }: StatePanelProps) {
-    const { colors, textSize } = useTheme();
-    const styles = React.useMemo(() => getStyles(colors, textSize), [colors, textSize]);
+    const { colors } = useTheme();
+    const styles = React.useMemo(() => getStyles(colors), [colors]);
     const toneMap = {
         default: { bg: colors.panelSurface, accent: colors.primary },
         success: { bg: colors.successSurface, accent: colors.success },
@@ -55,7 +55,7 @@ export function StatePanel({
     );
 }
 
-const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: ReturnType<typeof useTheme>['textSize']) =>
+const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     StyleSheet.create({
         panel: {
             alignItems: 'center',
@@ -76,13 +76,13 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: Retu
         },
         title: {
             fontFamily: FontFamily.headingMedium,
-            fontSize: scaleFontSize(FontSize.h4, textSize),
+            fontSize: FontSize.h4,
             color: colors.textPrimary,
             textAlign: 'center',
         },
         description: {
             fontFamily: FontFamily.body,
-            fontSize: scaleFontSize(FontSize.caption, textSize),
+            fontSize: FontSize.caption,
             color: colors.textSecondary,
             lineHeight: 18,
             textAlign: 'center',

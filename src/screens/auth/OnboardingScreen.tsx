@@ -1,5 +1,13 @@
-import React, { useRef, useState } from 'react';
-import { Dimensions, FlatList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useMemo, useRef, useState } from 'react';
+import {
+    Dimensions,
+    FlatList,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
+} from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -7,6 +15,9 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { BorderRadius } from '../../constants/theme';
 import { FontFamily, FontSize, Typography } from '../../constants/typography';
+import { ProfileColorChoices } from '../../constants/colors';
+import { formatInputRupiah, parseRupiah } from '../../utils/currency';
+import { HapticPattern } from '../../utils/hapticPatterns';
 import { ScreenShell } from '../../components/common/ScreenShell';
 import { Button } from '../../components/common/Button';
 import { useTheme } from '../../store/useThemeStore';
@@ -44,6 +55,22 @@ const SLIDES: Slide[] = [
         description: 'Snapshot, tren, dan insight keuangan membantu kamu ambil keputusan tanpa tenggelam di angka.',
         accent: 'info',
     },
+    // Dua slide terakhir interaktif (Konsep C §C.1.1). Keduanya opsional —
+    // selalu ada jalan lanjut tanpa memilih apa pun.
+    {
+        id: 'color',
+        icon: 'palette-outline',
+        title: 'Pilih warna profil utama kamu',
+        description: 'Warna ini jadi identitas aksen seluruh aplikasi. Bisa diganti kapan saja.',
+        accent: 'primary',
+    },
+    {
+        id: 'goal',
+        icon: 'piggy-bank-outline',
+        title: 'Buat target pertama',
+        description: 'Satu target saja cukup sebagai titik awal. Lewati kalau mau mulai dari dashboard kosong dulu.',
+        accent: 'warning',
+    },
 ];
 
 function resolveSlidePalette(colors: ReturnType<typeof useTheme>['colors'], accent: Slide['accent']) {
@@ -65,12 +92,29 @@ export function OnboardingScreen() {
     const { colors, gradients } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
 
+    // Pilihan personalisasi (Konsep C §C.1.1). Default-nya sudah valid supaya
+    // RegisterScreen bisa seed apa adanya tanpa cek tambahan.
+    const [accentColor, setAccentColor] = useState(ProfileColorChoices[0]);
+    const [goalName, setGoalName] = useState('');
+    const [goalInput, setGoalInput] = useState('');
+
+    const preferences = useMemo(
+        () => ({
+            color: accentColor,
+            goalName: goalName.trim(),
+            goalAmount: parseRupiah(goalInput),
+        }),
+        [accentColor, goalInput, goalName],
+    );
+
     const handleNext = () => {
         if (currentIndex < SLIDES.length - 1) {
             flatListRef.current?.scrollToIndex({ index: currentIndex + 1, animated: true });
             return;
         }
-        navigation.navigate('Login');
+        // Slide personalisasi terakhir: bawa pilihan ke Register supaya akun
+        // terasa sudah "milik user" sejak detik pertama.
+        navigation.navigate('Register', preferences);
     };
 
     return (
@@ -113,10 +157,63 @@ export function OnboardingScreen() {
                     return (
                         <Animated.View entering={FadeInDown.delay(index * 80).springify()} style={[styles.slide, { width: SCREEN_WIDTH }]}>
                             <View style={[styles.slideCard, { backgroundColor: colors.panelSurface }]}>
-                                <View style={[styles.iconStage, { backgroundColor: palette.bg }]}>
-                                    <View style={[styles.iconRing, { backgroundColor: palette.ring }]} />
-                                    <MaterialCommunityIcons name={item.icon as any} size={84} color={palette.text} />
-                                </View>
+                                {item.id === 'color' ? (
+                                    <View style={styles.interactiveStage}>
+                                        <View style={[styles.previewCard, { backgroundColor: accentColor }]}>
+                                            <MaterialCommunityIcons name="account" size={36} color={colors.textInverse} />
+                                            <Text style={styles.previewName}>Profil Utama</Text>
+                                        </View>
+                                        <View style={styles.colorRow}>
+                                            {ProfileColorChoices.map((choice) => (
+                                                <TouchableOpacity
+                                                    key={choice}
+                                                    style={[
+                                                        styles.colorSwatch,
+                                                        { backgroundColor: choice },
+                                                        accentColor === choice ? styles.colorSwatchActive : null,
+                                                    ]}
+                                                    onPress={() => {
+                                                        setAccentColor(choice);
+                                                        HapticPattern.selection();
+                                                    }}
+                                                    accessibilityRole="button"
+                                                    accessibilityLabel={`Pilih warna ${choice}`}
+                                                    accessibilityState={{ selected: accentColor === choice }}
+                                                >
+                                                    {accentColor === choice ? (
+                                                        <MaterialCommunityIcons name="check" size={18} color={colors.textInverse} />
+                                                    ) : null}
+                                                </TouchableOpacity>
+                                            ))}
+                                        </View>
+                                    </View>
+                                ) : item.id === 'goal' ? (
+                                    <View style={styles.interactiveStage}>
+                                        <TextInput
+                                            style={styles.goalNameInput}
+                                            value={goalName}
+                                            onChangeText={setGoalName}
+                                            placeholder="Contoh: Dana darurat"
+                                            placeholderTextColor={colors.textDisabled}
+                                            accessibilityLabel="Nama target pertama"
+                                        />
+                                        <TextInput
+                                            style={styles.goalAmountInput}
+                                            value={goalInput}
+                                            onChangeText={(value) => setGoalInput(formatInputRupiah(value))}
+                                            placeholder="0"
+                                            placeholderTextColor={colors.textDisabled}
+                                            keyboardType="numeric"
+                                            accessibilityLabel="Nominal target pertama"
+                                        />
+                                        <Text style={styles.goalHint}>Boleh dikosongkan, bisa dibuat nanti.</Text>
+                                    </View>
+                                ) : (
+                                    <View style={[styles.iconStage, { backgroundColor: palette.bg }]}>
+                                        <View style={[styles.iconRing, { backgroundColor: palette.ring }]} />
+                                        <MaterialCommunityIcons name={item.icon as any} size={84} color={palette.text} />
+                                    </View>
+                                )}
 
                                 <View style={styles.slideCopy}>
                                     <Text style={styles.slideTitle}>{item.title}</Text>
@@ -139,14 +236,17 @@ export function OnboardingScreen() {
                 </View>
 
                 <Button
-                    label={currentIndex === SLIDES.length - 1 ? 'Masuk ke Tabungin' : 'Lanjut'}
+                    label={currentIndex === SLIDES.length - 1 ? 'Lanjut buat akun' : 'Lanjut'}
                     onPress={handleNext}
                     variant="primary"
                     size="lg"
                     fullWidth
                 />
 
-                <TouchableOpacity style={styles.secondaryCta} onPress={() => navigation.navigate('Register')}>
+                <TouchableOpacity
+                    style={styles.secondaryCta}
+                    onPress={() => navigation.navigate('Register', preferences)}
+                >
                     <Text style={styles.secondaryCtaText}>Belum punya akun? Buat akun baru</Text>
                 </TouchableOpacity>
             </View>
@@ -295,5 +395,80 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
             fontFamily: FontFamily.bodyMedium,
             fontSize: FontSize.body,
             color: colors.textSecondary,
+        },
+
+        interactiveStage: {
+            minHeight: 260,
+            borderRadius: BorderRadius['4xl'],
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 18,
+            padding: 20,
+            backgroundColor: colors.surfaceMuted,
+            overflow: 'hidden',
+        },
+        previewCard: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+            paddingVertical: 14,
+            paddingHorizontal: 20,
+            borderRadius: BorderRadius.full,
+        },
+        previewName: {
+            fontFamily: FontFamily.headingMedium,
+            fontSize: FontSize.body,
+            // Teks di atas kartu preview berwarna aksen, jadi mengikuti token
+            // yang sama dengan ProfileSwitcher (textInverse).
+            color: colors.textInverse,
+        },
+        colorRow: {
+            flexDirection: 'row',
+            gap: 12,
+            flexWrap: 'wrap',
+            justifyContent: 'center',
+        },
+        colorSwatch: {
+            width: 44,
+            height: 44,
+            borderRadius: BorderRadius.full,
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderWidth: 2,
+            borderColor: 'transparent',
+        },
+        colorSwatchActive: {
+            borderColor: colors.textPrimary,
+        },
+        goalNameInput: {
+            width: '100%',
+            minHeight: 52,
+            borderRadius: BorderRadius.xl,
+            paddingHorizontal: 16,
+            fontFamily: FontFamily.body,
+            fontSize: FontSize.body,
+            color: colors.textPrimary,
+            backgroundColor: colors.surfaceElevated,
+            borderWidth: 1,
+            borderColor: colors.border,
+        },
+        goalAmountInput: {
+            width: '100%',
+            minHeight: 60,
+            borderRadius: BorderRadius.xl,
+            paddingHorizontal: 16,
+            textAlign: 'center',
+            fontFamily: FontFamily.heading,
+            fontSize: FontSize.h2,
+            color: colors.textPrimary,
+            backgroundColor: colors.surfaceElevated,
+            borderWidth: 1,
+            borderColor: colors.border,
+        },
+        goalHint: {
+            fontFamily: FontFamily.body,
+            fontSize: FontSize.caption,
+            color: colors.textSecondary,
+            textAlign: 'center',
         },
     });

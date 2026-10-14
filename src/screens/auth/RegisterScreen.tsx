@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import * as Haptics from 'expo-haptics';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { BorderRadius } from '../../constants/theme';
+import { HapticPattern } from '../../utils/hapticPatterns';
+import { seedFromOnboarding } from '../../utils/onboardingSeed';
 import { FontFamily, FontSize } from '../../constants/typography';
 import { Colors } from '../../constants/colors';
 import { AuthScreenLayout } from '../../components/common/AuthScreenLayout';
@@ -36,6 +37,8 @@ function getStrength(password: string) {
 
 export function RegisterScreen() {
     const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+    const route = useRoute<RouteProp<RootStackParamList, 'Register'>>();
+    const preferences = route.params;
     const { register, authError } = useAuthStore();
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
@@ -73,13 +76,19 @@ export function RegisterScreen() {
 
     const handleRegister = async () => {
         if (!validate()) {
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+            HapticPattern.error();
             return;
         }
 
         setIsLoading(true);
         try {
-            await register(name.trim(), email.trim(), password);
+            const success = await register(name.trim(), email.trim(), password, preferences
+                ? { color: preferences.color }
+                : undefined);
+            if (success) {
+                // Gagal-diam: target hasil onboarding adalah pemoles, bukan data wajib.
+                seedFromOnboarding(name.trim(), preferences).catch(console.error);
+            }
         } finally {
             setIsLoading(false);
         }

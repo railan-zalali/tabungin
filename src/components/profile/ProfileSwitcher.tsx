@@ -8,6 +8,7 @@ import {
     TextInput,
     ScrollView,
     Alert,
+    ActivityIndicator,
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,7 +22,14 @@ const PROFILE_ICONS = ['account', 'briefcase', 'home', 'school', 'gamepad-varian
 
 export function ProfileSwitcher() {
     const insets = useSafeAreaInsets();
-    const { profiles, activeProfileId, switchProfile, addProfile, isLoading } = useProfileStore();
+    const {
+        profiles,
+        activeProfileId,
+        switchProfile,
+        addProfile,
+        isLoading,
+        isSwitchingProfile,
+    } = useProfileStore();
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
 
@@ -53,13 +61,9 @@ export function ProfileSwitcher() {
         }
 
         try {
+            // addProfile sudah mengaktifkan profil baru DAN reload store
+            //dependen sendiri, jadi tidak perlu switchProfile di sini.
             await addProfile(newName, newIcon, newColor);
-            // addProfile already sets the new profile as active,
-            // reload dependent stores via switchProfile coordination
-            const newActiveId = useProfileStore.getState().activeProfileId;
-            if (newActiveId) {
-                await switchProfile(newActiveId);
-            }
 
             setIsAdding(false);
             setNewName('');
@@ -113,7 +117,13 @@ export function ProfileSwitcher() {
                                     </TouchableOpacity>
                                 </View>
                                 
-                                <ScrollView style={{ maxHeight: 300 }}>
+                                <ScrollView style={{ maxHeight: 300 }} accessibilityState={{ busy: isSwitchingProfile }}>
+                                    {isSwitchingProfile ? (
+                                        <View style={styles.switchingRow} accessibilityLiveRegion="polite">
+                                            <ActivityIndicator size="small" color={colors.primary} />
+                                            <Text style={styles.switchingText}>Memuat data profil...</Text>
+                                        </View>
+                                    ) : null}
                                     {profiles.map(p => (
                                         <TouchableOpacity
                                             key={p.id}
@@ -122,6 +132,13 @@ export function ProfileSwitcher() {
                                                 activeProfileId === p.id && styles.profileItemActive
                                             ]}
                                             onPress={() => handleSwitch(p.id)}
+                                            disabled={isSwitchingProfile}
+                                            accessibilityRole="button"
+                                            accessibilityState={{
+                                                selected: activeProfileId === p.id,
+                                                disabled: isSwitchingProfile,
+                                            }}
+                                            accessibilityLabel={`Ganti ke profil ${p.name}`}
                                         >
                                             <View style={[styles.avatar, { backgroundColor: p.color || colors.primary }]}>
                                                 <MaterialCommunityIcons name={p.icon as any || 'account'} size={20} color={colors.textInverse} />
@@ -299,6 +316,17 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet.
     profileItemActive: {
         backgroundColor: colors.primaryBg,
         borderColor: colors.primary,
+    },
+    switchingRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        paddingVertical: 10,
+    },
+    switchingText: {
+        fontFamily: FontFamily.body,
+        fontSize: FontSize.caption,
+        color: colors.textSecondary,
     },
     profileName: {
         fontFamily: FontFamily.bodyMedium,

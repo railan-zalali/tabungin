@@ -14,10 +14,10 @@ import Animated, {
     withSpring,
     withTiming,
 } from 'react-native-reanimated';
-import * as Haptics from 'expo-haptics';
-import { FontFamily, FontSize, scaleFontSize } from '../../constants/typography';
+import { FontFamily, FontSize } from '../../constants/typography';
 import { useTheme } from '../../store/useThemeStore';
 import { BorderRadius } from '../../constants/theme';
+import { HapticPattern } from '../../utils/hapticPatterns';
 
 type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
 type ButtonSize = 'sm' | 'md' | 'lg';
@@ -61,8 +61,8 @@ export function Button({
 }: ButtonProps) {
     const scale = useSharedValue(1);
     const glowOpacity = useSharedValue(variant === 'primary' ? 1 : 0);
-    const { colors, motion, textSize, hapticEnabled } = useTheme();
-    const styles = React.useMemo(() => getStyles(colors, textSize), [colors, textSize]);
+    const { colors, motion } = useTheme();
+    const styles = React.useMemo(() => getStyles(colors), [colors]);
 
     const animatedStyle = useAnimatedStyle(() => ({
         transform: [{ scale: scale.value }],
@@ -84,11 +84,9 @@ export function Button({
     }, [glowOpacity, motion.duration.normal, motion.spring.snappy, scale, variant]);
 
     const handlePress = useCallback(() => {
-        if (hapticEnabled) {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-        }
+        HapticPattern.tap();
         onPress();
-    }, [onPress, hapticEnabled]);
+    }, [onPress]);
 
     const buttonStyle = [
         styles.base,
@@ -140,7 +138,7 @@ export function Button({
     );
 }
 
-const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: ReturnType<typeof useTheme>['textSize']) => StyleSheet.create({
+const getStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet.create({
     base: {
         overflow: 'hidden',
         flexDirection: 'row',
@@ -216,12 +214,12 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: Retu
 
     labelBase: {
         fontFamily: FontFamily.bodyBold,
-        fontSize: scaleFontSize(FontSize.body, textSize),
+        fontSize: FontSize.body,
         letterSpacing: 0.1,
     },
-    smText: { fontSize: scaleFontSize(13, textSize) },
-    mdText: { fontSize: scaleFontSize(FontSize.body, textSize) },
-    lgText: { fontSize: scaleFontSize(FontSize.h4, textSize) },
+    smText: { fontSize: 13 },
+    mdText: { fontSize: FontSize.body },
+    lgText: { fontSize: FontSize.h4 },
     primaryGlow: {
         ...StyleSheet.absoluteFillObject,
         backgroundColor: colors.heroOverlaySoft,

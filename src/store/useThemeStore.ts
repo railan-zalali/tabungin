@@ -4,8 +4,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Appearance } from 'react-native';
 import { Colors as BaseColors } from '../constants/colors';
 import { useProfileStore } from './useProfileStore';
-import { Motion } from '../constants/theme';
-import { getTextScale } from '../constants/typography';
+import { Motion, Shadow } from '../constants/theme';
+import { getTextScale, setActiveTextScale } from '../constants/typography';
+import { driveAccentTransition } from '../utils/accentTransition';
 
 type ThemeMode = 'light' | 'dark';
 export type TextSize = 'normal' | 'large' | 'xlarge';
@@ -15,11 +16,20 @@ interface ThemeState {
     textSize: TextSize;
     hapticEnabled: boolean;
     followSystem: boolean;
+    /** PRD SET-2 — toggle "Tampilkan command bar" (default aktif). */
+    showCommandBar: boolean;
+    /**
+     * PRD SET-2 — toggle "Kurangi gerakan". Menghormati mode reduced-motion
+     * sistem (`AccessibilityInfo`) DAN preferensi pengguna di sini.
+     */
+    reduceMotion: boolean;
 
     setMode: (mode: ThemeMode) => void;
     setTextSize: (size: TextSize) => void;
     setHapticEnabled: (enabled: boolean) => void;
     setFollowSystem: (follow: boolean) => void;
+    setShowCommandBar: (show: boolean) => void;
+    setReduceMotion: (reduce: boolean) => void;
 }
 
 export const useThemeStore = create<ThemeState>()(
@@ -29,6 +39,8 @@ export const useThemeStore = create<ThemeState>()(
             textSize: 'normal',
             hapticEnabled: true,
             followSystem: false,
+            showCommandBar: true,
+            reduceMotion: false,
 
             setMode: (mode) => set({ mode, followSystem: false }),
             setTextSize: (textSize) => set({ textSize }),
@@ -41,10 +53,25 @@ export const useThemeStore = create<ThemeState>()(
                     set({ followSystem: false });
                 }
             },
+            setShowCommandBar: (showCommandBar) => set({ showCommandBar }),
+            setReduceMotion: (reduceMotion) => set({ reduceMotion }),
         }),
         {
             name: 'theme-storage',
             storage: createJSONStorage(() => AsyncStorage),
+            version: 3,
+            migrate: (persistedState, version) => {
+                // Migrasi: lengkapi field baru yang mungkin belum ada di cache lama.
+                const state = (persistedState ?? {}) as Partial<ThemeState>;
+                const next: Partial<ThemeState> = { ...state };
+                if (version < 2 && next.showCommandBar === undefined) {
+                    next.showCommandBar = true;
+                }
+                if (version < 3 && next.reduceMotion === undefined) {
+                    next.reduceMotion = false;
+                }
+                return next as ThemeState;
+            },
         }
     )
 );
@@ -102,8 +129,15 @@ export function useTheme() {
     const { mode, textSize, hapticEnabled } = useThemeStore();
     const { profiles, activeProfileId } = useProfileStore();
 
+    // published ke constants/typography supaya FontSize/LineHeight/Typography
+    // ikut skala di seluruh app (lihat catatan di typography.ts).
+    setActiveTextScale(textSize);
+
     const activeProfile = profiles.find((profile) => profile.id === activeProfileId);
     const primaryColor = activeProfile?.color || BaseColors.primary;
+
+    // Warna profil berganti → interpolate dari warna lama (Konsep C §C.1.4).
+    driveAccentTransition(primaryColor);
     const isDark = mode === 'dark';
     const neutralBase = isDark ? BaseColors.dark : BaseColors;
     const primaryDark = mix(primaryColor, isDark ? '#08110D' : '#10231A', isDark ? 0.42 : 0.28);
@@ -185,6 +219,15 @@ export function useTheme() {
         energeticBorder: isDark ? rgba(BaseColors.warning, 0.3) : 'rgba(255, 149, 0, 0.26)',
     };
 
+    // Token bayangan dari constants/theme.ts, di-tint ke shadowColor tema
+    // supaya dark mode tidak memakai bayangan hitam-terang yang salah.
+    const shadow = {
+        sm: { ...Shadow.sm, shadowColor },
+        md: { ...Shadow.md, shadowColor },
+        lg: { ...Shadow.lg, shadowColor },
+        xl: { ...Shadow.xl, shadowColor },
+    };
+
     const gradients = {
         hero: [colors.heroStart, colors.primary, colors.heroEnd] as const,
         surface: [colors.surfaceElevated, colors.surfaceGlass] as const,
@@ -198,6 +241,7 @@ export function useTheme() {
     return {
         colors,
         gradients,
+        shadow,
         motion: Motion,
         isDark,
         mode,

@@ -40,7 +40,12 @@ const EMPTY_COPY: Record<FilterTab, { title: string; description: string }> = {
     },
 };
 
-export function DebtListScreen() {
+interface DebtListScreenProps {
+    /** Mode sematan untuk tab Target (PRD §10.5 TGT-1). Default false. */
+    embedded?: boolean;
+}
+
+export function DebtListScreen({ embedded = false }: DebtListScreenProps = {}) {
     const navigation = useNavigation<TransactionNavigationProp<'DebtList'>>();
     const { colors } = useTheme();
     const { contentBottomSpacing } = useScreenLayout();
@@ -83,8 +88,7 @@ export function DebtListScreen() {
     const paidCount = debts.filter((debt) => debt.status === 'paid').length;
     const overdueCount = summary?.overdueCount ?? 0;
 
-    return (
-        <ScreenShell topInset={false} bottomInset surfaceVariant="alt">
+    const Header = embedded ? null : (
             <AppScreenHeader
                 title="Utang & Piutang"
                 subtitle="Pantau sisa kewajiban, piutang teman, dan mana yang sudah lewat jatuh tempo."
@@ -97,6 +101,17 @@ export function DebtListScreen() {
                 }}
                 variant="transparent"
             />
+        );
+
+    // Saat disematkan, host tab Target sudah menyediakan shell + header.
+    const Root = embedded ? View : ScreenShell;
+    const rootProps = embedded
+            ? { style: styles.embeddedRoot }
+            : { topInset: false, bottomInset: true, surfaceVariant: 'alt' as const };
+
+    return (
+        <Root {...rootProps}>
+            {Header}
 
             <ScrollView
                 showsVerticalScrollIndicator={false}
@@ -181,12 +196,15 @@ export function DebtListScreen() {
                     </View>
                 )}
             </ScrollView>
-        </ScreenShell>
+        </Root>
     );
 }
 
 const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     StyleSheet.create({
+        embeddedRoot: {
+            flex: 1,
+        },
         content: {
             paddingHorizontal: 20,
             gap: 18,

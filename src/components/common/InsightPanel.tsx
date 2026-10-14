@@ -2,7 +2,7 @@ import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { BorderRadius } from '../../constants/theme';
-import { FontFamily, FontSize, scaleFontSize } from '../../constants/typography';
+import { FontFamily, FontSize } from '../../constants/typography';
 import { useTheme } from '../../store/useThemeStore';
 
 interface InsightPanelProps {
@@ -22,8 +22,8 @@ export function InsightPanel({
     actionLabel,
     onAction,
 }: InsightPanelProps) {
-    const { colors, textSize } = useTheme();
-    const styles = React.useMemo(() => getStyles(colors, textSize), [colors, textSize]);
+    const { colors } = useTheme();
+    const styles = React.useMemo(() => getStyles(colors), [colors]);
 
     return (
         <View style={styles.panel}>
@@ -49,7 +49,7 @@ export function InsightPanel({
     );
 }
 
-const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: ReturnType<typeof useTheme>['textSize']) =>
+const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     StyleSheet.create({
         panel: {
             backgroundColor: colors.panelSurface,
@@ -81,12 +81,12 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: Retu
         },
         title: {
             fontFamily: FontFamily.headingMedium,
-            fontSize: scaleFontSize(FontSize.body, textSize),
+            fontSize: FontSize.body,
             color: colors.textPrimary,
         },
         description: {
             fontFamily: FontFamily.body,
-            fontSize: scaleFontSize(FontSize.caption, textSize),
+            fontSize: FontSize.caption,
             lineHeight: 18,
             color: colors.textSecondary,
             marginTop: 4,
@@ -111,7 +111,7 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: Retu
         },
         actionText: {
             fontFamily: FontFamily.bodyBold,
-            fontSize: scaleFontSize(FontSize.body, textSize),
+            fontSize: FontSize.body,
             color: colors.primary,
         },
     });

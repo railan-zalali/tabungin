@@ -26,9 +26,10 @@ export function SettingsStackNavigator() {
             <Stack.Screen name="Notifications" component={Notifications} />
             <Stack.Screen name="CategoryManagement" component={CategoryManagement} />
             <Stack.Screen name="ExportData" component={ExportData} />
-            {/* Wallet routes hanya didaftarkan di WalletStackNavigator.
-                Dari Settings gunakan cross-tab navigation:
-                navigation.navigate('Wallet', { screen: 'WalletList' }) */}
+            {/* Wallet routes hanya didaftarkan di WalletStackNavigator (NAV-6).
+                Setelah Dompet keluar dari dock tab (PRD §7.1), stack ini dan
+                stack dompet berdua hidup di root stack, jadi dari Settings
+                cukup: navigation.navigate('Wallets', { screen: 'WalletList' }) */}
         </Stack.Navigator>
     );
 }

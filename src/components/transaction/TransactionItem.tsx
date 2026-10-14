@@ -16,11 +16,11 @@ import Animated, {
 } from 'react-native-reanimated';
 import { GestureDetector, Gesture } from 'react-native-gesture-handler';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
 import { FontFamily, FontSize } from '../../constants/typography';
 import type { Transaction } from '../../types/transaction';
 import { formatRupiah } from '../../utils/currency';
 import { BorderRadius } from '../../constants/theme';
+import { HapticPattern } from '../../utils/hapticPatterns';
 import { useCategoryStore } from '../../store/useCategoryStore';
 import { useTheme } from '../../store/useThemeStore';
 import { resolveCategoryByKey } from '../../utils/categoryResolver';
@@ -35,7 +35,7 @@ interface TransactionItemProps {
 const DELETE_THRESHOLD = -80;
 
 export function TransactionItem({ transaction, onDelete, onEdit, onPress }: TransactionItemProps) {
-    const { colors, hapticEnabled } = useTheme();
+    const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
     const translateX = useSharedValue(0);
     const categories = useCategoryStore((s) => s.categories);
@@ -53,22 +53,22 @@ export function TransactionItem({ transaction, onDelete, onEdit, onPress }: Tran
                     text: 'Hapus',
                     style: 'destructive',
                     onPress: () => {
-                        if (hapticEnabled) Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+                        HapticPattern.warning();
                         onDelete?.(transaction.id);
                     },
                 },
             ]
         );
-    }, [transaction.id, onDelete, hapticEnabled]);
+    }, [transaction.id, onDelete]);
 
     const handleLongPress = useCallback(() => {
-        if (hapticEnabled) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        HapticPattern.heavyTap();
         Alert.alert('Pilihan', '', [
             { text: 'Edit', onPress: () => onEdit?.(transaction.id) },
             { text: 'Hapus', style: 'destructive', onPress: () => onDelete?.(transaction.id) },
             { text: 'Batal', style: 'cancel' },
         ]);
-    }, [transaction.id, onDelete, onEdit, hapticEnabled]);
+    }, [transaction.id, onDelete, onEdit]);
 
     const panGesture = Gesture.Pan()
         .activeOffsetX([-10, 10])

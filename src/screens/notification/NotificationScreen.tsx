@@ -117,7 +117,7 @@ export function NotificationScreen() {
             return;
         }
         if (notification.data?.walletId) {
-            navigation.navigate('Wallet', { screen: 'WalletList' });
+            navigation.navigate('Wallets', { screen: 'WalletList' });
         }
     }, [navigation]);
 

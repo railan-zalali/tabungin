@@ -1,8 +1,10 @@
 import React from 'react';
 import { StatusBar, StyleSheet, View, type ViewProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { BorderRadius } from '../../constants/theme';
 import { useTheme } from '../../store/useThemeStore';
+import { interpolateAccent } from '../../utils/accentTransition';
 
 interface ScreenShellProps extends ViewProps {
     children: React.ReactNode;
@@ -31,6 +33,14 @@ export function ScreenShell({
     const { colors, isDark } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
 
+    // Aura latar mengikuti transisi warna profil (Konsep C §C.1.4).
+    const auraTopStyle = useAnimatedStyle(() => ({
+        backgroundColor: interpolateAccent(),
+    }));
+    const auraBottomStyle = useAnimatedStyle(() => ({
+        backgroundColor: interpolateAccent(),
+    }));
+
     return (
         <View
             style={[
@@ -48,8 +58,8 @@ export function ScreenShell({
             {...rest}
         >
             <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} backgroundColor="transparent" translucent />
-            <View style={styles.bgAuraTop} pointerEvents="none" />
-            <View style={styles.bgAuraBottom} pointerEvents="none" />
+            <Animated.View style={[styles.bgAuraTop, auraTopStyle]} pointerEvents="none" />
+            <Animated.View style={[styles.bgAuraBottom, auraBottomStyle]} pointerEvents="none" />
             {children}
         </View>
     );

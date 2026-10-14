@@ -238,6 +238,16 @@ jest.mock('react-native-reanimated', () => {
         },
         Extrapolation: { CLAMP: 'clamp', EXTEND: 'extend', IDENTITY: 'identity' },
         interpolate: (value: number) => value,
+        // AnimatedCurrency (Konsep C §C.1.3) menganimasikan prop `text`.
+        useAnimatedProps: (fn: () => unknown) => {
+            try {
+                return typeof fn === 'function' ? (fn() as object) : {};
+            } catch {
+                return {};
+            }
+        },
+        interpolateColor: (_value: number, _input: unknown[], _output: unknown[]) => '#000000',
+        makeMutable: (initial: unknown) => ({ value: initial }),
         FadeInDown: layoutAnimation(),
         FadeInUp: layoutAnimation(),
         FadeIn: layoutAnimation(),

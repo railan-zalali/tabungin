@@ -35,6 +35,18 @@ export function formatRupiahShort(amount: number): string {
  * Parse string Rupiah menjadi angka
  * Contoh: "1.500.000" → 1500000
  */
+/**
+ * Versi worklet dari formatCurrency, supaya bisa dipanggil dari UI thread
+ * (AnimatedCurrency). Format identik dengan formatCurrency.
+ */
+export function formatCurrencyWorklet(amount: number, withSymbol = true): string {
+    'worklet';
+    const isNegative = amount < 0;
+    const formatted = Math.abs(Math.round(amount)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+    const prefixed = withSymbol ? `Rp ${formatted}` : formatted;
+    return isNegative ? `-${prefixed}` : prefixed;
+}
+
 export function parseRupiah(value: string): number {
     const cleaned = value.replace(/[^\d]/g, '');
     return parseInt(cleaned, 10) || 0;

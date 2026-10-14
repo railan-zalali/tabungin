@@ -1,10 +1,10 @@
 // Layar detail target tabungan — komposisi hero, statistik, sharing, riwayat.
 // Section diekstrak ke components/saving/*.
+import { HapticPattern } from '../../utils/hapticPatterns';
 import React, { useEffect, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
 import Animated, { FadeInUp } from 'react-native-reanimated';
 import { FontFamily, FontSize } from '../../constants/typography';
 import { useSavingStore } from '../../store/useSavingStore';
@@ -64,7 +64,7 @@ export function SavingDetailScreen() {
         if (justCompletedGoalId !== goalId) return;
         setShowConfetti(true);
         clearJustCompleted();
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        HapticPattern.success();
 
         // Timer harus dibersihkan: kalau layar ditutup sebelum 5 detik,
         // setState akan menyasar komponen yang sudah unmount.
@@ -89,7 +89,7 @@ export function SavingDetailScreen() {
             setShowAddModal(false);
             setAddAmount('');
             setAddNote('');
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            HapticPattern.success();
         } finally {
             setIsAdding(false);
         }
@@ -144,7 +144,11 @@ export function SavingDetailScreen() {
             />
 
             {showConfetti ? (
-                <View style={styles.confettiOverlay}>
+                <View
+                    style={styles.confettiOverlay}
+                    accessibilityLiveRegion="assertive"
+                    accessibilityLabel={`Selamat! Target ${currentGoal.name} sudah tercapai`}
+                >
                     <Text style={styles.confettiText}>🎉</Text>
                     <Text style={styles.confettiTitle}>Selamat!</Text>
                     <Text style={styles.confettiSub}>
@@ -225,6 +229,7 @@ export function SavingDetailScreen() {
                         onPress={() => setShowAddModal(true)}
                         variant="primary"
                         size="lg"
+                        accessibilityHint="Mencatat setoran tabungan baru ke target ini"
                         fullWidth
                     />
                 </View>

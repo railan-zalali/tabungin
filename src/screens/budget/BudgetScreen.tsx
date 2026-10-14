@@ -27,7 +27,21 @@ import { HeroSummaryCard } from '../../components/common/HeroSummaryCard';
 import { ScreenShell } from '../../components/common/ScreenShell';
 import { SectionHeader } from '../../components/common/SectionHeader';
 
-export function BudgetScreen() {
+interface BudgetScreenProps {
+    /** Mode sematan untuk tab Target (PRD §10.5 TGT-1). Default false. */
+    embedded?: boolean;
+    /**
+     * Sinyal "buat budget baru" dari host.
+     *
+     * Saat disematkan, `AppScreenHeader` disembunyikan — termasuk tombol "+"
+     * yang membangun form. Tanpa sinyal ini, form budget tidak bisa dibuka dari
+     * tab Target sama sekali. Host menaikkan angka ini untuk meminta form
+     * dibuka.
+     */
+    createSignal?: number;
+}
+
+export function BudgetScreen({ embedded = false, createSignal = 0 }: BudgetScreenProps = {}) {
     const navigation = useNavigation();
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
@@ -50,6 +64,12 @@ export function BudgetScreen() {
     useEffect(() => {
         loadBudgets().catch((error) => console.error('Failed to load budgets:', error));
     }, [loadBudgets]);
+
+    // Host (tab Target) meminta form dibuka lewat `createSignal`. Nilai 0 berarti
+    // belum ada permintaan, jadi form tidak terbuka sendiri saat mount.
+    useEffect(() => {
+        if (createSignal > 0) setIsEditing(true);
+    }, [createSignal]);
 
     const budgetLeft = totalBudget - totalSpent;
     const usagePercent = Math.min(100, (totalSpent / (totalBudget || 1)) * 100);
@@ -89,8 +109,7 @@ export function BudgetScreen() {
         ]);
     };
 
-    return (
-        <ScreenShell topInset={false} bottomInset surfaceVariant="alt">
+    const Header = embedded ? null : (
             <AppScreenHeader
                 title="Budget bulanan"
                 subtitle="Beri batas yang realistis agar pengeluaran tetap terbaca sebelum kebablasan."
@@ -103,6 +122,17 @@ export function BudgetScreen() {
                 }}
                 variant="transparent"
             />
+        );
+
+    // Saat disematkan, host tab Target sudah menyediakan shell + header.
+    const Root = embedded ? View : ScreenShell;
+    const rootProps = embedded
+        ? { style: styles.embeddedRoot }
+        : { topInset: false, bottomInset: true, surfaceVariant: 'alt' as const };
+
+    return (
+        <Root {...rootProps}>
+            {Header}
 
             <ScrollView
                 showsVerticalScrollIndicator={false}
@@ -131,6 +161,15 @@ export function BudgetScreen() {
                     <SectionHeader
                         title={isEditing ? 'Atur budget kategori' : 'Budget baru'}
                         subtitle="Mulai dari kategori yang paling sering aktif supaya batas bulanan lebih actionable."
+                        actionLabel={embedded && isEditing ? 'Tutup form' : undefined}
+                        onAction={
+                            embedded && isEditing
+                                ? () => {
+                                      resetForm();
+                                      setIsEditing(false);
+                                  }
+                                : undefined
+                        }
                     />
 
                     <View style={styles.categoryWrap}>
@@ -291,12 +330,15 @@ export function BudgetScreen() {
                     )}
                 </ContentPanel>
             </ScrollView>
-        </ScreenShell>
+        </Root>
     );
 }
 
 const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     StyleSheet.create({
+        embeddedRoot: {
+            flex: 1,
+        },
         content: {
             paddingHorizontal: 20,
             gap: 18,

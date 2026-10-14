@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { FadeInDown } from 'react-native-reanimated';
-import { FontFamily, FontSize, scaleFontSize } from '../../constants/typography';
+import { FontFamily, FontSize } from '../../constants/typography';
 import { BorderRadius } from '../../constants/theme';
 import type { SavingGoal } from '../../types/saving';
 import { formatRupiah, formatRupiahShort } from '../../utils/currency';
@@ -24,8 +24,8 @@ interface SavingGoalCardProps {
 }
 
 export function SavingGoalCard({ goal, onPress, onAddSaving, animationDelay = 0 }: SavingGoalCardProps) {
-    const { colors, textSize } = useTheme();
-    const styles = React.useMemo(() => getStyles(colors, textSize), [colors, textSize]);
+    const { colors } = useTheme();
+    const styles = React.useMemo(() => getStyles(colors), [colors]);
     const wallets = useWalletStore((state) => state.wallets);
     const activeProfileId = useProfileStore((state) => state.activeProfileId);
 
@@ -151,7 +151,7 @@ export function SavingGoalCard({ goal, onPress, onAddSaving, animationDelay = 0 
     );
 }
 
-const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: ReturnType<typeof useTheme>['textSize']) => StyleSheet.create({
+const getStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet.create({
     card: {
         backgroundColor: colors.surfaceElevated,
         borderRadius: BorderRadius['4xl'],
@@ -198,12 +198,12 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: Retu
     headerInfo: { flex: 1, gap: 4 },
     goalName: {
         fontFamily: FontFamily.headingMedium,
-        fontSize: scaleFontSize(FontSize.h4, textSize),
+        fontSize: FontSize.h4,
         color: colors.textPrimary,
     },
     savingChip: {
         fontFamily: FontFamily.body,
-        fontSize: scaleFontSize(FontSize.caption, textSize),
+        fontSize: FontSize.caption,
         color: colors.textSecondary,
     },
     completedBadge: {
@@ -218,7 +218,7 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: Retu
     },
     completedText: {
         fontFamily: FontFamily.bodyMedium,
-        fontSize: scaleFontSize(FontSize.caption, textSize),
+        fontSize: FontSize.caption,
         color: colors.success,
     },
     daysContainer: {
@@ -232,24 +232,24 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: Retu
     },
     daysNumber: {
         fontFamily: FontFamily.heading,
-        fontSize: scaleFontSize(20, textSize),
+        fontSize: 20,
         color: colors.textPrimary,
     },
     daysLabel: {
         fontFamily: FontFamily.body,
-        fontSize: scaleFontSize(FontSize.label, textSize),
+        fontSize: FontSize.label,
         color: colors.textSecondary,
     },
     progressSection: { gap: 8 },
     amountRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
     currentAmount: {
         fontFamily: FontFamily.body,
-        fontSize: scaleFontSize(FontSize.caption, textSize),
+        fontSize: FontSize.caption,
         color: colors.textPrimary,
     },
     targetAmount: {
         fontFamily: FontFamily.bodyMedium,
-        fontSize: scaleFontSize(FontSize.caption, textSize),
+        fontSize: FontSize.caption,
         color: colors.textSecondary,
     },
     addBtn: {
@@ -264,6 +264,6 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: Retu
     },
     addBtnText: {
         fontFamily: FontFamily.bodyMedium,
-        fontSize: scaleFontSize(FontSize.body, textSize),
+        fontSize: FontSize.body,
     },
 });

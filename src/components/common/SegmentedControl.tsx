@@ -1,7 +1,7 @@
 import React from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { BorderRadius } from '../../constants/theme';
-import { FontFamily, FontSize, scaleFontSize } from '../../constants/typography';
+import { FontFamily, FontSize } from '../../constants/typography';
 import { useTheme } from '../../store/useThemeStore';
 
 interface SegmentOption<T extends string> {
@@ -24,8 +24,8 @@ export function SegmentedControl<T extends string>({
     onChange,
     scrollable = false,
 }: SegmentedControlProps<T>) {
-    const { colors, textSize } = useTheme();
-    const styles = React.useMemo(() => getStyles(colors, textSize), [colors, textSize]);
+    const { colors } = useTheme();
+    const styles = React.useMemo(() => getStyles(colors), [colors]);
 
     const content = (
         <View style={[styles.container, scrollable && styles.containerScrollable]}>
@@ -65,7 +65,7 @@ export function SegmentedControl<T extends string>({
     return content;
 }
 
-const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: ReturnType<typeof useTheme>['textSize']) =>
+const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     StyleSheet.create({
         container: {
             flexDirection: 'row',
@@ -104,11 +104,11 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: Retu
             gap: 6,
         },
         segmentIcon: {
-            fontSize: scaleFontSize(FontSize.caption, textSize),
+            fontSize: FontSize.caption,
         },
         segmentLabel: {
             fontFamily: FontFamily.bodyMedium,
-            fontSize: scaleFontSize(FontSize.caption, textSize),
+            fontSize: FontSize.caption,
             color: colors.textSecondary,
             textAlign: 'center',
         },
@@ -128,7 +128,7 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: Retu
         },
         countText: {
             fontFamily: FontFamily.bodyBold,
-            fontSize: scaleFontSize(FontSize.label, textSize),
+            fontSize: FontSize.label,
             color: colors.textSecondary,
         },
         countTextActive: {

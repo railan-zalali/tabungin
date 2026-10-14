@@ -1,6 +1,7 @@
 // Layar Buat/Edit Target tabungan.
 // Section form diekstrak ke components/saving/* agar screen cukup
 // berisi state, validasi, dan komposisi.
+import { HapticPattern } from '../../utils/hapticPatterns';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
@@ -13,7 +14,6 @@ import {
     View,
 } from 'react-native';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
-import * as Haptics from 'expo-haptics';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { FontFamily, FontSize } from '../../constants/typography';
@@ -197,7 +197,7 @@ export function AddSavingGoalScreen() {
         setErrors(nextErrors);
 
         if (Object.keys(nextErrors).length > 0) {
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+            HapticPattern.error();
             return;
         }
 
@@ -228,7 +228,7 @@ export function AddSavingGoalScreen() {
                 await addGoal(payload);
             }
 
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            HapticPattern.success();
             navigation.goBack();
         } catch (error) {
             console.error('Failed to save goal:', error);
@@ -358,6 +358,7 @@ export function AddSavingGoalScreen() {
                         size="lg"
                         loading={isLoading || isPrefilling}
                         disabled={isPrefilling}
+                        accessibilityHint="Menyimpan target tabungan dan kembali ke daftar target"
                         fullWidth
                     />
                 </View>

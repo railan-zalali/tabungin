@@ -1,7 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { BorderRadius } from '../../constants/theme';
-import { FontFamily, FontSize, scaleFontSize } from '../../constants/typography';
+import { FontFamily, FontSize } from '../../constants/typography';
 import { useTheme } from '../../store/useThemeStore';
 
 interface FormSectionProps {
@@ -12,8 +12,8 @@ interface FormSectionProps {
 }
 
 export function FormSection({ title, subtitle, children, style }: FormSectionProps) {
-    const { colors, textSize } = useTheme();
-    const styles = React.useMemo(() => getStyles(colors, textSize), [colors, textSize]);
+    const { colors } = useTheme();
+    const styles = React.useMemo(() => getStyles(colors), [colors]);
 
     return (
         <View style={[styles.section, style]}>
@@ -26,7 +26,7 @@ export function FormSection({ title, subtitle, children, style }: FormSectionPro
     );
 }
 
-const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: ReturnType<typeof useTheme>['textSize']) =>
+const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     StyleSheet.create({
         section: {
             backgroundColor: colors.panelSurface,
@@ -46,12 +46,12 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors'], textSize: Retu
         },
         title: {
             fontFamily: FontFamily.headingMedium,
-            fontSize: scaleFontSize(FontSize.h4, textSize),
+            fontSize: FontSize.h4,
             color: colors.textPrimary,
         },
         subtitle: {
             fontFamily: FontFamily.body,
-            fontSize: scaleFontSize(FontSize.caption, textSize),
+            fontSize: FontSize.caption,
             lineHeight: 18,
             color: colors.textSecondary,
         },

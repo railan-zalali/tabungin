@@ -16,6 +16,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { BorderRadius } from '../../constants/theme';
+import { HapticPattern } from '../../utils/hapticPatterns';
 import { FontFamily, FontSize, Typography } from '../../constants/typography';
 import { useScreenLayout } from '../../hooks/useScreenLayout';
 import { useCategoryStore } from '../../store/useCategoryStore';
@@ -176,7 +177,7 @@ export function AddTransactionScreen() {
         }
 
         if (!valid) {
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+            HapticPattern.error();
             return;
         }
 
@@ -196,7 +197,7 @@ export function AddTransactionScreen() {
         }
 
         loadWallets().catch(console.error);
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        HapticPattern.success();
         navigation.goBack();
     };
 
@@ -231,7 +232,7 @@ export function AddTransactionScreen() {
                             title="Belum ada dompet aktif"
                             description="Tambahkan dompet dulu agar transaksi bisa dicatat ke konteks personal atau bersama yang tepat."
                             actionLabel="Atur dompet"
-                            onAction={() => navigation.navigate('Wallet', { screen: 'AddWallet' })}
+                            onAction={() => navigation.navigate('Wallets', { screen: 'AddWallet' })}
                         />
                     </View>
                 ) : (

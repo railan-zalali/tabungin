@@ -248,6 +248,24 @@ export async function fetchRecentTransactions(
 }
 
 /**
+ * Ambil tanggal transaksi untuk menghitung streak pencatatan (Konsep C §C.1.6).
+ * Hanya perlu kolom `date`; komponen yang lain tidak ikut terbawa.
+ */
+export async function fetchTransactionDates(
+  profileId?: string,
+  userEmail?: string,
+): Promise<number[]> {
+  const db = await getInitializedDatabase();
+  let query = "SELECT date FROM transactions WHERE sync_status != 'pending_delete'";
+  const params: any[] = [];
+
+  query = applyAccessibleTransactionScope(query, params, profileId, userEmail);
+
+  const rows = await db.getAllAsync<{ date: number }>(query, params);
+  return rows.map((row) => row.date);
+}
+
+/**
  * Hapus transaksi berdasarkan ID
  * Menandai status sebagai pending_delete untuk disinkronkan
  */

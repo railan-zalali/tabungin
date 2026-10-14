@@ -14,7 +14,7 @@ import { useNavigation, type CompositeNavigationProp } from '@react-navigation/n
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { BorderRadius } from '../../constants/theme';
-import { FontSize, Typography, scaleFontSize } from '../../constants/typography';
+import { FontSize, Typography } from '../../constants/typography';
 import { useScreenLayout } from '../../hooks/useScreenLayout';
 import { INSIGHT_WINDOW_MONTHS, useInsights } from '../../hooks/useInsights';
 import { useTheme } from '../../store/useThemeStore';
@@ -35,8 +35,8 @@ type InsightDetailNavigationProp = CompositeNavigationProp<
 >;
 
 function ExplanationBlock({ label, text }: { label: string; text: string }) {
-    const { colors, textSize } = useTheme();
-    const styles = React.useMemo(() => getStyles(colors, textSize), [colors, textSize]);
+    const { colors } = useTheme();
+    const styles = React.useMemo(() => getStyles(colors), [colors]);
 
     return (
         <View style={styles.explanation}>
@@ -48,9 +48,9 @@ function ExplanationBlock({ label, text }: { label: string; text: string }) {
 
 export function InsightDetailScreen() {
     const navigation = useNavigation<InsightDetailNavigationProp>();
-    const { colors, textSize } = useTheme();
+    const { colors } = useTheme();
     const { contentBottomSpacing } = useScreenLayout();
-    const styles = React.useMemo(() => getStyles(colors, textSize), [colors, textSize]);
+    const styles = React.useMemo(() => getStyles(colors), [colors]);
     const { insights, isLoading } = useInsights();
 
     return (
@@ -107,7 +107,6 @@ export function InsightDetailScreen() {
 
 const getStyles = (
     colors: ReturnType<typeof useTheme>['colors'],
-    textSize: ReturnType<typeof useTheme>['textSize'],
 ) =>
     StyleSheet.create({
         content: {
@@ -130,15 +129,15 @@ const getStyles = (
         },
         explanationLabel: {
             ...Typography.label,
-            fontSize: scaleFontSize(FontSize.label, textSize),
+            fontSize: FontSize.label,
             color: colors.textSecondary,
             textTransform: 'uppercase',
             letterSpacing: 0.6,
         },
         explanationText: {
             ...Typography.body,
-            fontSize: scaleFontSize(FontSize.body, textSize),
+            fontSize: FontSize.body,
             color: colors.textPrimary,
-            lineHeight: Math.round(scaleFontSize(FontSize.body, textSize) * 1.5),
+            lineHeight: Math.round(FontSize.body * 1.5),
         },
     });

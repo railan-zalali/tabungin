@@ -7,6 +7,7 @@ import {
     StyleSheet,
     TouchableOpacity,
     AppState,
+    Alert,
     type AppStateStatus,
 } from 'react-native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -26,6 +27,8 @@ import { RegisterScreen } from '../screens/auth/RegisterScreen';
 import { ForgotPasswordScreen } from '../screens/auth/ForgotPasswordScreen';
 import { TabNavigator } from './TabNavigator';
 import { SavingStackNavigator } from './SavingStackNavigator';
+import { WalletStackNavigator } from './WalletStackNavigator';
+import { SettingsStackNavigator } from './SettingsStackNavigator';
 import { BudgetScreen } from '../screens/budget/BudgetScreen';
 import { InsightDetailScreen } from '../screens/insight/InsightDetailScreen';
 import { withScreenErrorBoundary } from '../components/common/AppErrorBoundary';
@@ -43,10 +46,14 @@ const Screen = {
     Budget: withScreenErrorBoundary(BudgetScreen),
     Savings: SavingStackNavigator,
     InsightDetail: withScreenErrorBoundary(InsightDetailScreen),
+    // PRD §7.1: dipindah dari dock tab ke root stack, tetap satu instans saja
+    // (NAV-6) supaya tidak ada route ganda untuk layar dompet.
+    Wallets: WalletStackNavigator,
+    Settings: SettingsStackNavigator,
 };
 
 export function RootNavigator() {
-    const { isLoggedIn, loadSession, isLoading, biometricEnabled, authenticateWithBiometric } = useAuthStore();
+    const { isLoggedIn, loadSession, isLoading, biometricEnabled, authenticateWithBiometric, logout } = useAuthStore();
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
 
@@ -157,8 +164,31 @@ export function RootNavigator() {
                         setIsAuthenticating(false);
                         isAuthenticatingRef.current = false;
                     }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Buka aplikasi dengan biometrik"
                 >
-                    <Text style={styles.unlockButtonText}>Buka Aplikasi</Text>
+                    <Text style={styles.unlockButtonText}>
+                        {isAuthenticating ? 'Memverifikasi...' : 'Buka Aplikasi'}
+                    </Text>
+                </TouchableOpacity>
+                {/* Jalur keluar: tanpa ini user yang biometriknya gagal terus
+                    (jari basah, sensor rusak) terkunci permanen tanpa jalan keluar. */}
+                <TouchableOpacity
+                    style={styles.lockEscape}
+                    onPress={() =>
+                        Alert.alert(
+                            'Keluar dari Tabungin?',
+                            'Kamu akan keluar dari akun ini. Masuk lagi dengan email dan kata sandi untuk membuka aplikasi.',
+                            [
+                                { text: 'Batal', style: 'cancel' },
+                                { text: 'Keluar', style: 'destructive', onPress: () => logout() },
+                            ],
+                        )
+                    }
+                    accessibilityRole="button"
+                    accessibilityLabel="Keluar dan gunakan kata sandi"
+                >
+                    <Text style={styles.lockEscapeText}>Biometrik gagal? Keluar dan pakai kata sandi</Text>
                 </TouchableOpacity>
             </View>
         );
@@ -179,6 +209,8 @@ export function RootNavigator() {
                     <Stack.Screen name="Budget" component={Screen.Budget} />
                     <Stack.Screen name="Savings" component={Screen.Savings} />
                     <Stack.Screen name="InsightDetail" component={Screen.InsightDetail} />
+                    <Stack.Screen name="Wallets" component={Screen.Wallets} />
+                    <Stack.Screen name="Settings" component={Screen.Settings} />
                 </>
             )}
         </Stack.Navigator>
@@ -225,5 +257,17 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
             color: colors.textInverse,
             fontSize: 16,
             fontWeight: '600',
+        },
+        lockEscape: {
+            marginTop: 20,
+            paddingVertical: 12,
+            paddingHorizontal: 16,
+            alignItems: 'center',
+        },
+        lockEscapeText: {
+            color: colors.textSecondary,
+            fontSize: 13,
+            textAlign: 'center',
+            textDecorationLine: 'underline',
         },
     });
