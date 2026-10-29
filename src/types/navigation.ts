@@ -3,6 +3,7 @@ import type { CompositeNavigationProp, NavigatorScreenParams } from '@react-navi
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { Wallet } from '../database/walletQueries';
+import type { OcrPrefill } from './ocr';
 
 // Stack Navigator Root
 /** Pilihan personalisasi dari onboarding, diteruskan ke layar Register. */
@@ -74,9 +75,16 @@ export type TransactionStackParamList = {
               category?: string;
               /** Keterangan hasil parse. */
               note?: string;
+              /**
+               * Hasil scan struk. Diterapkan sekali oleh layar form, lalu
+               * parameter dibersihkan supaya edit manual tidak tertimpa.
+               */
+              ocrPrefill?: OcrPrefill;
           }
         | undefined;
     TransactionDetail: { transactionId: string };
+    /** Layar scan struk (PRD OCR Integration §4.2). */
+    OcrScan: undefined;
     RecurringTransaction: undefined;
     DebtList: undefined;
     AddDebt: { editId?: string } | undefined;

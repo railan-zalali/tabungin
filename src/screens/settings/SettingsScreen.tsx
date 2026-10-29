@@ -15,6 +15,7 @@ import {
 } from '../../hooks/usePushNotifications';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useNotificationStore } from '../../store/useNotificationStore';
+import { useOcrStore } from '../../store/useOcrStore';
 import { useTheme, useThemeStore } from '../../store/useThemeStore';
 import { AppScreenHeader } from '../../components/common/AppScreenHeader';
 import { ContextBadge } from '../../components/common/ContextBadge';
@@ -74,6 +75,12 @@ export function SettingsScreen() {
     const styles = React.useMemo(() => getStyles(colors), [colors]);
     const { user, logout, deleteAccount, biometricEnabled, setBiometricEnabled } = useAuthStore();
     const { unreadCount } = useNotificationStore();
+    const {
+        saveReceiptImages,
+        setSaveReceiptImages,
+        autoPurgeMonths,
+        purgeOldImages,
+    } = useOcrStore();
     const {
         mode,
         setMode,
@@ -147,6 +154,34 @@ export function SettingsScreen() {
             { text: 'Batal', style: 'cancel' },
             { text: 'Keluar', style: 'destructive', onPress: logout },
         ]);
+    };
+
+    const handlePurgeReceipts = () => {
+        Alert.alert(
+            'Bersihkan gambar struk',
+            `Hapus file gambar struk yang lebih tua dari ${autoPurgeMonths} bulan. Teks dan hasil ekstraksi OCR tetap tersimpan.`,
+            [
+                { text: 'Batal', style: 'cancel' },
+                {
+                    text: 'Bersihkan',
+                    style: 'destructive',
+                    onPress: async () => {
+                        try {
+                            const purged = await purgeOldImages();
+                            Alert.alert(
+                                'Selesai',
+                                purged > 0
+                                    ? `${purged} gambar struk berhasil dibersihkan.`
+                                    : 'Tidak ada gambar struk lama yang perlu dibersihkan.',
+                            );
+                        } catch (error) {
+                            console.warn('[Settings] Gagal membersihkan struk:', error);
+                            Alert.alert('Gagal', 'Gambar struk belum berhasil dibersihkan.');
+                        }
+                    },
+                },
+            ],
+        );
     };
 
     const handleDeleteAccount = () => {
@@ -348,6 +383,33 @@ export function SettingsScreen() {
                 </SettingSection>
 
                 <SettingSection title="Data dan otomasi">
+                    <SettingRow
+                        icon="image-multiple-outline"
+                        tone="info"
+                        title="Simpan gambar struk"
+                        subtitle={
+                            saveReceiptImages
+                                ? 'Gambar struk disimpan lokal agar bisa dibuka lagi dari detail transaksi.'
+                                : 'Hanya teks dan hasil ekstraksi yang disimpan. Gambar langsung dibuang setelah OCR.'
+                        }
+                        rightElement={
+                            <Switch
+                                value={saveReceiptImages}
+                                onValueChange={setSaveReceiptImages}
+                                trackColor={{ false: colors.surfaceMuted, true: colors.primaryLight }}
+                                thumbColor={saveReceiptImages ? colors.primary : colors.surfaceElevated}
+                            />
+                        }
+                    />
+                    <View style={styles.divider} />
+                    <SettingRow
+                        icon="broom"
+                        tone="warning"
+                        title="Bersihkan gambar struk lama"
+                        subtitle={`Hapus file gambar lebih tua dari ${autoPurgeMonths} bulan tanpa menghapus data transaksi.`}
+                        onPress={handlePurgeReceipts}
+                    />
+                    <View style={styles.divider} />
                     <SettingRow
                         icon="chart-pie"
                         tone="success"

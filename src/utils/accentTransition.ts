@@ -12,8 +12,8 @@ import { interpolateColor, makeMutable, withTiming } from 'react-native-reanimat
 const progress = makeMutable(1);
 
 /** Warna asal & tujuan transisi yang sedang berjalan. */
-let fromColor = '';
-let toColor = '';
+let fromColor = '#0EAD69';
+let toColor = '#0EAD69';
 
 /** Dipanggil dari useTheme() setiap render; memicu transisi hanya saat warna berubah. */
 export function driveAccentTransition(color: string, duration = 420): void {

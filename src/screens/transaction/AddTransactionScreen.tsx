@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
     Alert,
     KeyboardAvoidingView,
@@ -21,6 +21,7 @@ import { FontFamily, FontSize, Typography } from '../../constants/typography';
 import { useScreenLayout } from '../../hooks/useScreenLayout';
 import { useCategoryStore } from '../../store/useCategoryStore';
 import { useProfileStore } from '../../store/useProfileStore';
+import { useOcrStore } from '../../store/useOcrStore';
 import { useTheme } from '../../store/useThemeStore';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useWalletStore } from '../../store/useWalletStore';
@@ -39,6 +40,8 @@ import { ScreenShell } from '../../components/common/ScreenShell';
 import { SectionHeader } from '../../components/common/SectionHeader';
 import { StatePanel } from '../../components/common/StatePanel';
 import { CategoryPicker } from '../../components/transaction/CategoryPicker';
+import { ConfidenceBadge } from '../../components/ocr/ConfidenceBadge';
+import { ReceiptPreview } from '../../components/ocr/ReceiptPreview';
 
 type AddTransactionRouteProp = RouteProp<TransactionStackParamList, 'AddTransaction'>;
 
@@ -68,6 +71,8 @@ export function AddTransactionScreen() {
     const { stickyFooterSpacing, contentBottomSpacing } = useScreenLayout();
     const activeProfileId = useProfileStore((state) => state.activeProfileId);
     const { addTransaction, editTransaction, getTransactionById, isLoading } = useTransactionStore();
+    const linkReceipt = useOcrStore((state) => state.linkReceipt);
+    const discardReceipt = useOcrStore((state) => state.discardReceipt);
     const { wallets, loadWallets } = useWalletStore();
     const loadCategories = useCategoryStore((state) => state.loadCategories);
     const categoryCount = useCategoryStore((state) => state.categories.length);
@@ -85,6 +90,31 @@ export function AddTransactionScreen() {
     const [amountError, setAmountError] = useState<string | null>(null);
     const [categoryError, setCategoryError] = useState<string | null>(null);
     const [walletError, setWalletError] = useState<string | null>(null);
+    const [receiptId, setReceiptId] = useState<string | null>(null);
+    const [ocrImageUri, setOcrImageUri] = useState<string | null>(null);
+    const [ocrMeta, setOcrMeta] = useState<{
+        overall: number;
+        amount: number;
+        date: number;
+        merchant: number;
+        category: number;
+    } | null>(null);
+    const appliedPrefillRef = useRef<string | null>(null);
+
+    // Struk hasil scan baru dianggap permanen setelah transaksi tersimpan.
+    // Kalau form ditutup lebih dulu, baris receipt yang belum tertaut dibuang.
+    const savedRef = useRef(false);
+    const receiptIdRef = useRef<string | null>(null);
+    receiptIdRef.current = receiptId;
+
+    useEffect(
+        () => () => {
+            const pending = receiptIdRef.current;
+            if (!pending || savedRef.current) return;
+            void useOcrStore.getState().discardReceipt(pending);
+        },
+        [],
+    );
 
     useEffect(() => {
         loadWallets().catch((error) => console.error('Failed to load wallets:', error));
@@ -143,6 +173,42 @@ export function AddTransactionScreen() {
         };
     }, [editId, getTransactionById, navigation]);
 
+    // Terapkan hasil scan sekali saja. Ref mencegah nilai OCR menimpa
+    // koreksi manual saat layar re-render.
+    const ocrPrefill = route.params?.ocrPrefill;
+    useEffect(() => {
+        if (!ocrPrefill || isEditMode) return;
+        if (appliedPrefillRef.current === ocrPrefill.receiptId) return;
+        appliedPrefillRef.current = ocrPrefill.receiptId;
+
+        setTxType('expense');
+
+        if (ocrPrefill.amount !== null) {
+            setAmountInput(formatInputRupiah(String(ocrPrefill.amount)));
+            setAmountError(null);
+        }
+        if (ocrPrefill.date !== null) {
+            setDate(new Date(ocrPrefill.date));
+        }
+        if (ocrPrefill.merchant) {
+            setNote(ocrPrefill.merchant);
+        }
+        if (ocrPrefill.category) {
+            setCategory(ocrPrefill.category);
+            setCategoryError(null);
+        }
+
+        setReceiptId(ocrPrefill.receiptId);
+        setOcrImageUri(ocrPrefill.imageUri);
+        setOcrMeta({
+            overall: ocrPrefill.confidence,
+            amount: ocrPrefill.amountConfidence,
+            date: ocrPrefill.dateConfidence,
+            merchant: ocrPrefill.merchantConfidence,
+            category: ocrPrefill.categoryConfidence,
+        });
+    }, [isEditMode, ocrPrefill]);
+
     const amount = parseRupiah(amountInput);
     const selectedWallet = wallets.find((wallet) => wallet.id === selectedWalletId);
     const walletContext = resolveWalletContextMeta(selectedWallet, activeProfileId);
@@ -191,14 +257,41 @@ export function AddTransactionScreen() {
         };
 
         if (isEditMode && editId) {
-            await editTransaction(editId, payload);
+            await editTransaction(editId, {
+                ...payload,
+                // Jangan menimpa source transaksi lama saat edit biasa.
+                ...(receiptId ? { receipt_id: receiptId } : {}),
+            });
         } else {
-            await addTransaction(payload);
+            const transaction = await addTransaction({
+                ...payload,
+                receipt_id: receiptId,
+                source: receiptId ? 'ocr' : 'manual',
+            });
+
+            if (receiptId) {
+                await linkReceipt(receiptId, transaction.id).catch((linkError) => {
+                    console.warn('[AddTransaction] Gagal menautkan struk:', linkError);
+                });
+            }
         }
 
         loadWallets().catch(console.error);
+        savedRef.current = true;
         HapticPattern.success();
         navigation.goBack();
+    };
+
+    // Scan ulang membuang struk lama dulu supaya tidak ada baris yatim.
+    const handleRescan = () => {
+        const pendingReceiptId = receiptIdRef.current;
+        if (pendingReceiptId) {
+            void discardReceipt(pendingReceiptId);
+        }
+        setReceiptId(null);
+        setOcrImageUri(null);
+        setOcrMeta(null);
+        navigation.navigate('OcrScan');
     };
 
     return (
@@ -259,6 +352,24 @@ export function AddTransactionScreen() {
                                     </View>
                                 </View>
 
+                                {!isEditMode ? (
+                                    <TouchableOpacity
+                                        style={styles.scanCta}
+                                        onPress={() => navigation.navigate('OcrScan')}
+                                        accessibilityRole="button"
+                                        accessibilityLabel="Scan struk untuk mengisi form otomatis"
+                                    >
+                                        <View style={styles.scanIconWrap}>
+                                            <MaterialCommunityIcons name="line-scan" size={22} color={colors.primary} />
+                                        </View>
+                                        <View style={styles.scanCopy}>
+                                            <Text style={styles.scanTitle}>Scan struk</Text>
+                                            <Text style={styles.scanSubtitle}>Isi nominal, tanggal, dan merchant dari foto.</Text>
+                                        </View>
+                                        <MaterialCommunityIcons name="chevron-right" size={20} color={colors.textTertiary} />
+                                    </TouchableOpacity>
+                                ) : null}
+
                                 <View style={styles.typeToggleContainer}>
                                     {TYPE_OPTIONS.map((option) => {
                                         const active = option.id === txType;
@@ -300,7 +411,10 @@ export function AddTransactionScreen() {
                                 </View>
 
                                 <View style={styles.amountSection}>
-                                    <Text style={styles.fieldLabel}>Nominal</Text>
+                                    <View style={styles.labelWithBadge}>
+                                        <Text style={styles.fieldLabel}>Nominal</Text>
+                                        {ocrMeta ? <ConfidenceBadge confidence={ocrMeta.amount} compact /> : null}
+                                    </View>
                                     <View
                                         style={[
                                             styles.amountContainer,
@@ -329,6 +443,39 @@ export function AddTransactionScreen() {
                                     <ContextBadge icon={walletContext.icon} label={walletContext.label} tone={walletContext.tone} />
                                 </View>
                             </ContentPanel>
+
+                            {ocrMeta ? (
+                                <ContentPanel compact style={styles.ocrPanel}>
+                                    <View style={styles.ocrHeader}>
+                                        <View style={styles.ocrIconWrap}>
+                                            <MaterialCommunityIcons name="line-scan" size={20} color={colors.primary} />
+                                        </View>
+                                        <View style={styles.ocrCopy}>
+                                            <Text style={styles.ocrTitle}>Diisi dari scan struk</Text>
+                                            <Text style={styles.ocrSubtitle}>
+                                                Field bertanda masih bisa diubah sebelum disimpan.
+                                            </Text>
+                                        </View>
+                                        <ConfidenceBadge confidence={ocrMeta.overall} compact />
+                                    </View>
+
+                                    {ocrImageUri ? (
+                                        <ReceiptPreview
+                                            imageUri={ocrImageUri}
+                                            height={140}
+                                            onRetake={handleRescan}
+                                        />
+                                    ) : null}
+
+                                    <TouchableOpacity
+                                        style={styles.ocrRescan}
+                                        onPress={handleRescan}
+                                    >
+                                        <MaterialCommunityIcons name="camera-retake-outline" size={16} color={colors.primary} />
+                                        <Text style={styles.ocrRescanText}>Scan ulang struk</Text>
+                                    </TouchableOpacity>
+                                </ContentPanel>
+                            ) : null}
 
                             <ContentPanel>
                                 <SectionHeader
@@ -413,6 +560,7 @@ export function AddTransactionScreen() {
                                             <Text style={styles.dateLabel}>Tanggal transaksi</Text>
                                             <Text style={styles.dateText}>{formatDateLong(date.getTime())}</Text>
                                         </View>
+                                        {ocrMeta ? <ConfidenceBadge confidence={ocrMeta.date} compact /> : null}
                                     </TouchableOpacity>
                                 </View>
                                 {showDatePicker ? (
@@ -426,7 +574,10 @@ export function AddTransactionScreen() {
                                 ) : null}
 
                                 <View style={styles.labelRow}>
-                                    <Text style={styles.fieldLabel}>Kategori</Text>
+                                    <View style={styles.labelWithBadge}>
+                                        <Text style={styles.fieldLabel}>Kategori</Text>
+                                        {ocrMeta ? <ConfidenceBadge confidence={ocrMeta.category} compact /> : null}
+                                    </View>
                                     {categoryError ? <Text style={styles.errorTextInline}>{categoryError}</Text> : null}
                                 </View>
                                 <CategoryPicker
@@ -444,6 +595,12 @@ export function AddTransactionScreen() {
                                     title="Catatan tambahan"
                                     subtitle="Opsional, tetapi berguna saat kamu meninjau transaksi ini lagi nanti."
                                 />
+                                {ocrMeta ? (
+                                    <View style={styles.labelWithBadge}>
+                                        <Text style={styles.fieldLabel}>Catatan merchant</Text>
+                                        <ConfidenceBadge confidence={ocrMeta.merchant} compact />
+                                    </View>
+                                ) : null}
                                 <TextInput
                                     style={styles.noteInput}
                                     value={note}
@@ -524,6 +681,89 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
             borderRadius: BorderRadius['2xl'],
             alignItems: 'center',
             justifyContent: 'center',
+        },
+        scanCta: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+            borderRadius: BorderRadius['3xl'],
+            borderWidth: 1,
+            borderColor: colors.focusRing,
+            backgroundColor: colors.primaryBg,
+            paddingHorizontal: 14,
+            paddingVertical: 12,
+        },
+        scanIconWrap: {
+            width: 42,
+            height: 42,
+            borderRadius: BorderRadius.xl,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: colors.surfaceElevated,
+        },
+        scanCopy: {
+            flex: 1,
+            gap: 2,
+        },
+        scanTitle: {
+            fontFamily: FontFamily.bodyBold,
+            fontSize: FontSize.body,
+            color: colors.textPrimary,
+        },
+        scanSubtitle: {
+            fontFamily: FontFamily.body,
+            fontSize: FontSize.caption,
+            lineHeight: 17,
+            color: colors.textSecondary,
+        },
+        ocrPanel: {
+            gap: 10,
+        },
+        ocrHeader: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+        },
+        ocrIconWrap: {
+            width: 38,
+            height: 38,
+            borderRadius: BorderRadius.xl,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: colors.primaryBg,
+        },
+        ocrCopy: {
+            flex: 1,
+            gap: 2,
+        },
+        ocrTitle: {
+            fontFamily: FontFamily.bodyBold,
+            fontSize: FontSize.body,
+            color: colors.textPrimary,
+        },
+        ocrSubtitle: {
+            fontFamily: FontFamily.body,
+            fontSize: FontSize.label,
+            lineHeight: 16,
+            color: colors.textSecondary,
+        },
+        ocrRescan: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 6,
+            paddingVertical: 6,
+        },
+        ocrRescanText: {
+            fontFamily: FontFamily.bodyBold,
+            fontSize: FontSize.body,
+            color: colors.primary,
+        },
+        labelWithBadge: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+            flexWrap: 'wrap',
         },
         typeToggleContainer: {
             flexDirection: 'row',

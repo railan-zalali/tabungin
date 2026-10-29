@@ -124,6 +124,29 @@ export const SYNC_TABLES: SyncTable[] = [
         columns: ['id', 'debt_id', 'amount', 'date', 'note', 'created_at', 'updated_at'],
         optional: true,
     },
+    {
+        // Gambar struk TIDAK ikut disinkronkan (image_uri lokal tidak ada di
+        // kolom ini). Yang naik ke server hanya teks + hasil ekstraksi dan
+        // path storage remote. Tabel remote baru ada setelah migrasi
+        // supabase/20261029000001_receipt_ocr.sql dijalankan.
+        tableName: 'receipts',
+        columns: [
+            'id',
+            'transaction_id',
+            'image_uri_remote',
+            'raw_text',
+            'ocr_confidence',
+            'extracted_amount',
+            'extracted_date',
+            'extracted_merchant',
+            'extracted_category',
+            'processing_status',
+            'created_at',
+            'updated_at',
+            'profile_id',
+        ],
+        optional: true,
+    },
 ];
 
 // Tabel yang tidak lagi didukung di remote (Supabase)

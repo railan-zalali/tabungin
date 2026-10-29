@@ -15,7 +15,7 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
 
 // ─── VERSI SCHEMA SAAT INI ─────────────────────────────────────────
 // Naikkan angka ini setiap kali ada perubahan schema database
-const CURRENT_DB_VERSION = 14;
+const CURRENT_DB_VERSION = 15;
 
 // ─── DAFTAR MIGRASI ───────────────────────────────────────────────
 // Key = nomor versi target, value = SQL yang dijalankan untuk upgrade ke versi itu
@@ -324,6 +324,40 @@ const MIGRATIONS: Record<number, string[]> = {
         // hashing password lokal (SHA-256 + static salt) sudah dihapus.
         `DROP TABLE IF EXISTS users;`,
     ],
+    15: [
+        // Versi 15: OCR struk (PRD OCR Integration §6).
+        // Tabel receipts menyimpan teks mentah + hasil ekstraksi. Relasi
+        // transaksi -> receipt disimpan lewat receipts.transaction_id agar
+        // tidak ada foreign key melingkar yang menyulitkan migrasi.
+        `CREATE TABLE IF NOT EXISTS receipts (
+            id TEXT PRIMARY KEY NOT NULL,
+            transaction_id TEXT,
+            image_uri TEXT,
+            image_uri_remote TEXT,
+            raw_text TEXT NOT NULL DEFAULT '',
+            ocr_confidence REAL NOT NULL DEFAULT 0,
+            extracted_amount REAL,
+            extracted_date INTEGER,
+            extracted_merchant TEXT,
+            extracted_category TEXT,
+            processing_status TEXT NOT NULL DEFAULT 'pending'
+                CHECK(processing_status IN ('pending','processing','done','failed')),
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            sync_status TEXT DEFAULT 'pending_create',
+            profile_id TEXT,
+            FOREIGN KEY (transaction_id) REFERENCES transactions(id) ON DELETE SET NULL
+        );`,
+        `CREATE INDEX IF NOT EXISTS idx_receipts_transaction ON receipts (transaction_id);`,
+        `CREATE INDEX IF NOT EXISTS idx_receipts_profile ON receipts (profile_id);`,
+        `CREATE INDEX IF NOT EXISTS idx_receipts_status ON receipts (processing_status);`,
+        // Kolom baru di transactions. DEFAULT membuat data v14 tetap valid
+        // tanpa backfill manual.
+        `ALTER TABLE transactions ADD COLUMN receipt_id TEXT;`,
+        `ALTER TABLE transactions ADD COLUMN source TEXT DEFAULT 'manual'
+            CHECK(source IN ('manual','ocr','recurring','import'));`,
+        `CREATE INDEX IF NOT EXISTS idx_transactions_source ON transactions (source);`,
+    ],
 };
 
 const SCHEMA_GUARDS: string[] = [
@@ -479,6 +513,29 @@ const SCHEMA_GUARDS: string[] = [
         FOREIGN KEY (debt_id) REFERENCES debts(id) ON DELETE CASCADE
     );`,
     `CREATE INDEX IF NOT EXISTS idx_debt_payments_debt ON debt_payments (debt_id);`,
+    `CREATE TABLE IF NOT EXISTS receipts (
+        id TEXT PRIMARY KEY NOT NULL,
+        transaction_id TEXT,
+        image_uri TEXT,
+        image_uri_remote TEXT,
+        raw_text TEXT NOT NULL DEFAULT '',
+        ocr_confidence REAL NOT NULL DEFAULT 0,
+        extracted_amount REAL,
+        extracted_date INTEGER,
+        extracted_merchant TEXT,
+        extracted_category TEXT,
+        processing_status TEXT NOT NULL DEFAULT 'pending'
+            CHECK(processing_status IN ('pending','processing','done','failed')),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        sync_status TEXT DEFAULT 'pending_create',
+        profile_id TEXT,
+        FOREIGN KEY (transaction_id) REFERENCES transactions(id) ON DELETE SET NULL
+    );`,
+    `CREATE INDEX IF NOT EXISTS idx_receipts_transaction ON receipts (transaction_id);`,
+    `CREATE INDEX IF NOT EXISTS idx_receipts_profile ON receipts (profile_id);`,
+    `CREATE INDEX IF NOT EXISTS idx_receipts_status ON receipts (processing_status);`,
+    `CREATE INDEX IF NOT EXISTS idx_transactions_source ON transactions (source);`,
 ];
 
 // ─── RUNNER MIGRASI ───────────────────────────────────────────────
@@ -622,6 +679,42 @@ async function runSchemaGuards(database: SQLite.SQLiteDatabase): Promise<void> {
                 );`,
                 requiredColumns: ['user_id', 'category', 'amount', 'type', 'frequency', 'next_occurrence', 'is_active']
             },
+            receipts: {
+                sql: `CREATE TABLE IF NOT EXISTS receipts (
+                    id TEXT PRIMARY KEY NOT NULL,
+                    transaction_id TEXT,
+                    image_uri TEXT,
+                    image_uri_remote TEXT,
+                    raw_text TEXT NOT NULL DEFAULT '',
+                    ocr_confidence REAL NOT NULL DEFAULT 0,
+                    extracted_amount REAL,
+                    extracted_date INTEGER,
+                    extracted_merchant TEXT,
+                    extracted_category TEXT,
+                    processing_status TEXT NOT NULL DEFAULT 'pending'
+                        CHECK(processing_status IN ('pending','processing','done','failed')),
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    sync_status TEXT DEFAULT 'pending_create',
+                    profile_id TEXT,
+                    FOREIGN KEY (transaction_id) REFERENCES transactions(id) ON DELETE SET NULL
+                );`,
+                requiredColumns: [
+                    'transaction_id',
+                    'image_uri',
+                    'image_uri_remote',
+                    'raw_text',
+                    'ocr_confidence',
+                    'extracted_amount',
+                    'extracted_date',
+                    'extracted_merchant',
+                    'extracted_category',
+                    'processing_status',
+                    'created_at',
+                    'updated_at',
+                    'profile_id',
+                ],
+            },
             transaction_categories: {
                 sql: `CREATE TABLE IF NOT EXISTS transaction_categories (
                     id TEXT PRIMARY KEY,
@@ -693,7 +786,7 @@ export async function initDatabase(): Promise<void> {
 
             // [SELF-HEALING] Pastikan tabel baru tersedia (untuk mengatasi inkonsistensi versi migrasi)
             const tablesToCheck = ['transactions', 'saving_goals', 'saving_logs', 'budgets'];
-            const newTables = ['notifications', 'wallet_goals_shared', 'sharing_activity_log', 'recurring_transactions', 'transaction_categories', 'debts', 'debt_payments'];
+            const newTables = ['notifications', 'wallet_goals_shared', 'sharing_activity_log', 'recurring_transactions', 'transaction_categories', 'debts', 'debt_payments', 'receipts'];
 
             // Cek tabel-tabel yang perlu repair kolom
             for (const table of tablesToCheck) {
@@ -717,6 +810,18 @@ export async function initDatabase(): Promise<void> {
                         console.log(`[DB Repair] Menambahkan wallet_id ke ${table}`);
                         await database.execAsync(`ALTER TABLE ${table} ADD COLUMN wallet_id TEXT`);
                         await database.execAsync(`CREATE INDEX IF NOT EXISTS idx_${table}_wallet ON ${table} (wallet_id)`);
+                    }
+
+                    // Kolom OCR (v15) — self-healing kalau migrasi sempat terlewat.
+                    if (table === 'transactions') {
+                        if (!columnNames.includes('receipt_id')) {
+                            console.log('[DB Repair] Menambahkan receipt_id ke transactions');
+                            await database.execAsync('ALTER TABLE transactions ADD COLUMN receipt_id TEXT');
+                        }
+                        if (!columnNames.includes('source')) {
+                            console.log('[DB Repair] Menambahkan source ke transactions');
+                            await database.execAsync("ALTER TABLE transactions ADD COLUMN source TEXT DEFAULT 'manual'");
+                        }
                     }
                 } catch (e) {
                     console.error(`[DB Repair] Gagal memeriksa tabel ${table}:`, e);
@@ -866,6 +971,9 @@ export async function clearAllData(): Promise<void> {
         await database.runAsync('DELETE FROM transaction_categories');
         await database.runAsync('DELETE FROM sharing_activity_log');
         await database.runAsync('DELETE FROM wallet_goals_shared');
+        // receipts.transaction_id ON DELETE SET NULL, tapi hapus lebih dulu
+        // supaya tidak ada baris struk yatim setelah logout.
+        await database.runAsync('DELETE FROM receipts');
         await database.runAsync('DELETE FROM transactions');
         await database.runAsync('DELETE FROM saving_logs'); // Harus sebelum saving_goals karena FK
         await database.runAsync('DELETE FROM saving_goals');

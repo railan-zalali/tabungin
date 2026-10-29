@@ -1,4 +1,5 @@
 // Tipe data untuk transaksi keuangan
+import type { TransactionSource } from "./ocr";
 
 export type TransactionType = "income" | "expense";
 
@@ -12,6 +13,10 @@ export interface Transaction {
   created_at: number;
   wallet_id?: string | null;
   profile_id?: string;
+  /** ID struk sumber transaksi (fitur OCR). */
+  receipt_id?: string | null;
+  /** Asal transaksi: manual, hasil scan struk, transaksi berulang, atau impor. */
+  source?: TransactionSource;
 }
 
 export interface TransactionFilter {

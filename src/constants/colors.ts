@@ -142,6 +142,19 @@ export const CameraScrim = [
     'rgba(6, 12, 20, 0.92)',
 ] as const;
 
+// Kromatik kamera struk: juga independen tema karena selalu dirender di atas
+// live preview kamera. Teks di sini sengaja putih agar tetap terbaca.
+export const ReceiptCameraOverlay = {
+    background: '#050807',
+    scrim: 'rgba(3, 8, 6, 0.55)',
+    chip: 'rgba(12, 20, 17, 0.62)',
+    chipBorder: 'rgba(255, 255, 255, 0.14)',
+    text: 'rgba(255, 255, 255, 0.86)',
+    textMuted: 'rgba(255, 255, 255, 0.78)',
+    label: 'rgba(255, 255, 255, 0.84)',
+    shutterFill: 'rgba(255, 255, 255, 0.16)',
+} as const;
+
 // Warna kategori transaksi
 export const CategoryColors: Record<string, string> = {
     'Makan & Minum': '#F59E0B',

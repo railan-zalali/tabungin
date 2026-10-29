@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -7,6 +7,7 @@ import { FontFamily, FontSize, Typography } from '../../constants/typography';
 import { useScreenLayout } from '../../hooks/useScreenLayout';
 import { useCategoryStore } from '../../store/useCategoryStore';
 import { useProfileStore } from '../../store/useProfileStore';
+import { useOcrStore } from '../../store/useOcrStore';
 import { useTheme } from '../../store/useThemeStore';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useWalletStore } from '../../store/useWalletStore';
@@ -21,6 +22,9 @@ import { EmptyState } from '../../components/common/EmptyState';
 import { PrimaryActionBar } from '../../components/common/PrimaryActionBar';
 import { ScreenShell } from '../../components/common/ScreenShell';
 import { SectionHeader } from '../../components/common/SectionHeader';
+import { ConfidenceBadge } from '../../components/ocr/ConfidenceBadge';
+import { ReceiptPreview } from '../../components/ocr/ReceiptPreview';
+import type { Receipt } from '../../types/ocr';
 import type { TransactionNavigationProp, TransactionStackParamList } from '../../types/navigation';
 import type { RouteProp } from '@react-navigation/native';
 
@@ -58,6 +62,33 @@ export function TransactionDetailScreen() {
             loadWallets().catch((error) => console.error('Failed to load wallets:', error));
         }
     }, [loadWallets, wallets.length]);
+
+    const getReceiptById = useOcrStore((state) => state.getReceiptById);
+    const [receipt, setReceipt] = useState<Receipt | null>(null);
+
+    useEffect(() => {
+        let mounted = true;
+        const receiptId = transaction?.receipt_id;
+
+        if (!receiptId) {
+            setReceipt(null);
+            return () => {
+                mounted = false;
+            };
+        }
+
+        getReceiptById(receiptId)
+            .then((value) => {
+                if (mounted) setReceipt(value);
+            })
+            .catch((error) => {
+                console.warn('[TransactionDetail] Gagal memuat struk:', error);
+            });
+
+        return () => {
+            mounted = false;
+        };
+    }, [getReceiptById, transaction?.receipt_id]);
 
     const detailItems = useMemo(() => {
         if (!transaction) return [];
@@ -177,6 +208,9 @@ export function TransactionDetailScreen() {
                             tone={isIncome ? 'success' : 'warning'}
                         />
                         <ContextBadge icon={walletContext.icon} label={walletContext.label} tone={walletContext.tone} />
+                        {transaction.source === 'ocr' ? (
+                            <ContextBadge icon="line-scan" label="Hasil scan struk" tone="info" />
+                        ) : null}
                     </View>
                 </ContentPanel>
 
@@ -195,6 +229,27 @@ export function TransactionDetailScreen() {
                         </View>
                     </View>
                 </ContentPanel>
+
+                {receipt ? (
+                    <ContentPanel compact>
+                        <SectionHeader
+                            title="Struk sumber"
+                            subtitle="Transaksi ini tercatat dari hasil scan struk."
+                        />
+                        <ReceiptPreview imageUri={receipt.image_uri} height={180} label="Struk tersimpan" />
+                        <View style={styles.receiptMeta}>
+                            <ConfidenceBadge confidence={receipt.ocr_confidence} label="Keyakinan OCR" />
+                            <Text style={styles.receiptMerchant} numberOfLines={1}>
+                                {receipt.extracted_merchant ?? 'Merchant tidak terdeteksi'}
+                            </Text>
+                        </View>
+                        {!receipt.image_uri ? (
+                            <Text style={styles.receiptNote}>
+                                Gambar struk tidak disimpan. Aktifkan "Simpan gambar struk" di Pengaturan untuk menyimpannya.
+                            </Text>
+                        ) : null}
+                    </ContentPanel>
+                ) : null}
 
                 <ContentPanel compact>
                     <SectionHeader
@@ -331,6 +386,25 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
             fontFamily: FontFamily.bodyBold,
             fontSize: FontSize.body,
             color: colors.textPrimary,
+        },
+        receiptMeta: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+        },
+        receiptMerchant: {
+            flex: 1,
+            textAlign: 'right',
+            fontFamily: FontFamily.bodyBold,
+            fontSize: FontSize.caption,
+            color: colors.textSecondary,
+        },
+        receiptNote: {
+            fontFamily: FontFamily.body,
+            fontSize: FontSize.label,
+            lineHeight: 16,
+            color: colors.textTertiary,
         },
         detailList: {
             gap: 0,

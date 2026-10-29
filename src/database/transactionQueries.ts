@@ -50,6 +50,7 @@ function applyAccessibleTransactionScope(
 export async function insertTransaction(
   data: Omit<Transaction, "id" | "created_at"> & { wallet_id?: string; profile_id?: string },
 ): Promise<Transaction> {
+  const source = data.source ?? "manual";
   const db = await getInitializedDatabase();
   const id = uuidv4();
   const created_at = Date.now();
@@ -69,7 +70,7 @@ export async function insertTransaction(
 
   await db.withTransactionAsync(async () => {
     await db.runAsync(
-      "INSERT INTO transactions (id, type, amount, category, note, date, created_at, updated_at, sync_status, wallet_id, profile_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO transactions (id, type, amount, category, note, date, created_at, updated_at, sync_status, wallet_id, profile_id, receipt_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       [
         id,
         data.type,
@@ -82,6 +83,8 @@ export async function insertTransaction(
         sync_status,
         data.wallet_id || null,
         resolvedProfileId,
+        data.receipt_id || null,
+        source,
       ],
     );
 
@@ -95,7 +98,7 @@ export async function insertTransaction(
     }
   });
 
-  return { id, created_at, ...data, profile_id: resolvedProfileId || undefined };
+  return { id, created_at, ...data, source, profile_id: resolvedProfileId || undefined };
 }
 
 /**
@@ -317,6 +320,8 @@ const TRANSACTION_UPDATABLE_FIELDS: ReadonlySet<string> = new Set([
   "date",
   "wallet_id",
   "profile_id",
+  "receipt_id",
+  "source",
 ]);
 
 export async function updateTransaction(

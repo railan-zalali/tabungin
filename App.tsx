@@ -21,6 +21,7 @@ import { RootNavigator } from './src/navigation/RootNavigator';
 import { initDatabase } from './src/database/schema';
 import { linking } from './src/navigation/LinkingConfiguration';
 import { useTheme } from './src/store/useThemeStore';
+import { useOcrStore } from './src/store/useOcrStore';
 import { AppErrorBoundary } from './src/components/common/AppErrorBoundary';
 
 export default function App() {
@@ -45,6 +46,13 @@ export default function App() {
             try {
                 setDbError(null);
                 await initDatabase();
+
+                // Retensi gambar struk: bersihkan yang lewat batas simpan.
+                // Best-effort dan tidak di-await supaya startup tidak melambat.
+                useOcrStore
+                    .getState()
+                    .purgeOldImages()
+                    .catch((error) => console.warn('[OCR] Auto-purge gambar struk gagal:', error));
 
                 if (isMounted) {
                     setDbReady(true);
