@@ -1,10 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, Pressable, View } from 'react-native';
+import {
+    KeyboardAvoidingView,
+    Platform,
+    RefreshControl,
+    ScrollView,
+    StyleSheet,
+    Pressable,
+    View,
+} from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useScreenLayout } from '../../hooks/useScreenLayout';
-import { formatDateLong } from '../../utils/date';
+import { Layout } from '../../constants/layout';
+import { formatDateLong, formatMonthShort } from '../../utils/date';
 import { buildAttentionItems } from '../../utils/attention';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useBudgetStore } from '../../store/useBudgetStore';
@@ -23,6 +31,8 @@ import { ScreenShell } from '../../components/common/ScreenShell';
 import { BentoGrid } from '../../components/common/BentoGrid';
 import { CommandBar } from '../../components/common/CommandBar';
 import { ContextSheet } from '../../components/common/ContextSheet';
+import { ToastHost } from '../../components/common/Toast';
+import { BentoTileSkeleton } from '../../components/common/BentoTileSkeleton';
 import { HeroBentoTile } from '../../components/common/HeroBentoTile';
 import { RecentTransactionsBentoTile } from '../../components/common/RecentTransactionsBentoTile';
 import { SparklineBentoTile, type CashflowRange } from '../../components/bento/SparklineBentoTile';
@@ -30,7 +40,7 @@ import { BudgetRingBentoTile } from '../../components/bento/BudgetRingBentoTile'
 import { GoalProgressBentoTile } from '../../components/bento/GoalProgressBentoTile';
 import { AttentionBentoTile } from '../../components/bento/AttentionBentoTile';
 import { BorderRadius } from '../../constants/theme';
-import { MotionTokens } from '../../motion';
+import { Reveal } from '../../components/common/Reveal';
 
 /**
  * Beranda — Bento Pulse + Command Bar (PRD §13.3).
@@ -45,7 +55,7 @@ import { MotionTokens } from '../../motion';
 export function DashboardScreen() {
     const navigation = useNavigation<DashboardNavigationProp>();
     const { colors } = useTheme();
-    const { contentBottomSpacing } = useScreenLayout();
+    const { contentBottomSpacing, insets } = useScreenLayout();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
 
     const user = useAuthStore((state) => state.user);
@@ -161,14 +171,12 @@ export function DashboardScreen() {
                     </Pressable>
                 }
                 contextBadges={
-                    <>
-                        {activeProfile ? (
-                            <ContextBadge icon="account-circle-outline" label={activeProfile.name} tone="primary" />
-                        ) : null}
-                        {unreadCount > 0 ? (
-                            <ContextBadge icon="bell-badge-outline" label={`${unreadCount} belum dibaca`} tone="warning" />
-                        ) : null}
-                    </>
+                    // HOME-2: satu baris konteks, bukan dua. Badge profil
+                    // dihapus dari header (sudah ada di baris konteks);
+                    // yang tersisa di header hanya notifikasi.
+                    unreadCount > 0 ? (
+                        <ContextBadge icon="bell-badge-outline" label={`${unreadCount} belum dibaca`} tone="warning" />
+                    ) : null
                 }
                 variant="transparent"
             />
@@ -184,23 +192,45 @@ export function DashboardScreen() {
 
             <ScrollView
                 showsVerticalScrollIndicator={false}
-                contentContainerStyle={[styles.content, { paddingBottom: contentBottomSpacing }]}
+                contentContainerStyle={[
+                    styles.content,
+                    // HOME-1: on scroll menyertakan tinggi command bar yang
+                    // kini berdiri di luar ScrollView, di atas tab dock.
+                    { paddingBottom: contentBottomSpacing + Layout.commandBarHeight },
+                ]}
                 refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
                 keyboardShouldPersistTaps="handled"
             >
-                {/* HOME-7: chip konteks geser di atas grid. */}
-                <Animated.View entering={FadeInDown.duration(MotionTokens.duration.normal)} style={styles.contextRow}>
+                {/* HOME-2: satu baris konteks. Chip profil & dompet dapat diketuk
+                    untuk membuka sheet konteks; chip periode ringkas "Nov 2025". */}
+                <Reveal index={0} preset="enterStack" style={styles.contextRow}>
                     {activeProfile ? (
-                        <ContextBadge icon="account-circle-outline" label={activeProfile.name} tone="primary" />
+                        <Pressable
+                            onPress={() => setContextOpen(true)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Profil ${activeProfile.name}, buka menu konteks`}
+                            hitSlop={6}
+                            testID="context-chip-profile"
+                        >
+                            <ContextBadge icon="account-circle-outline" label={activeProfile.name} tone="primary" />
+                        </Pressable>
                     ) : null}
-                    <ContextBadge icon="calendar-month-outline" label={formatDateLong(Date.now())} tone="neutral" />
-                    {wallets.length > 0 ? (
-                        <ContextBadge icon="wallet-outline" label={`${wallets.length} dompet`} tone="neutral" />
-                    ) : null}
-                </Animated.View>
+                    <ContextBadge icon="calendar-month-outline" label={formatMonthShort(Date.now())} tone="neutral" />
+                    <Pressable
+                        onPress={() => setContextOpen(true)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${wallets.length} dompet, buka menu konteks`}
+                        accessibilityHint="Ganti profil, buka dompet, notifikasi, dan setelan"
+                        hitSlop={6}
+                        testID="context-chip-wallets"
+                    >
+                        <ContextBadge icon="wallet-outline" label={wallets.length > 0 ? `${wallets.length} dompet` : 'Pilih dompet'} tone={wallets.length > 0 ? 'neutral' : 'primary'} />
+                    </Pressable>
+                </Reveal>
 
                 <BentoGrid>
-                    {/* HOME-1: ubin hero, span 2. */}
+                    {/* HOME-1: ubin hero, span 2. Pengguna baru tanpa dompet
+                        memandang ajakan, bukan saldo Rp 0 (HOME-4). */}
                     <HeroBentoTile
                         width="full"
                         balance={totalBalance}
@@ -208,6 +238,9 @@ export function DashboardScreen() {
                         wallets={wallets}
                         contextLabel={contextLabel}
                         onPress={() => navigation.navigate('Report')}
+                        onPressEmptyWallet={() =>
+                            navigation.navigate('Wallets', { screen: 'WalletList' })
+                        }
                     />
 
                     {/* HOME-2: ubin arus kas + sparkline, span 2. */}
@@ -243,12 +276,16 @@ export function DashboardScreen() {
                         />
                     ) : null}
 
-                    {/* HOME-6: ubin transaksi terbaru, span 2. */}
+                    {/* HOME-6: ubin transaksi terbaru, span 2. Kosong menunjuk
+                        satu aksi (HOME-4), bukan "nol dingin". */}
                     <RecentTransactionsBentoTile
                         width="full"
                         transactions={recentTransactions}
                         isLoading={txLoading}
                         onPressSeeAll={goTransactions}
+                        onPressEmpty={() =>
+                            navigation.navigate('Transactions', { screen: 'AddTransaction' })
+                        }
                         onPressTransaction={(id) =>
                             navigation.navigate('Transactions', {
                                 screen: 'TransactionDetail',
@@ -258,8 +295,30 @@ export function DashboardScreen() {
                     />
                 </BentoGrid>
 
-                {/* CMD-1: command bar hanya di tab Beranda, di atas tab bar. */}
+                {/* HOME-3: skeleton berbentuk ubin (pulse satu grup) menggantikan
+                    teks "Menyiapkan data…"; baterai grid tetap stabil. */}
+                {/* HOME-3: skeleton berbentuk ubin (pulse satu grup) menggantikan
+                    teks "Menyiapkan data…" — hanya saat data anggaran/target
+                    sungguh belum ada, agar refresh tidak berkedip. */}
+                {budgetLoading || savingLoading ? (
+                    budgets.length === 0 && activeGoals.length === 0 ? (
+                        <BentoTileSkeleton columns={2} />
+                    ) : null
+                ) : null}
+            </ScrollView>
+
+            {/* HOME-1: command bar DI LUAR ScrollView, menempel di atas tab
+                dock; keyboard ikut menaikkan bar (KeyboardAvoidingView).
+                CMD-2: toast undo hidup di sini, di atas bar. */}
+            <KeyboardAvoidingView
+                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+                keyboardVerticalOffset={insets.bottom}
+                pointerEvents="box-none"
+            >
                 <CommandBar
+                    onScanPress={() =>
+                        navigation.navigate('Transactions', { screen: 'OcrScan' })
+                    }
                     onAdvancedSubmit={(parsed) =>
                         navigation.navigate('Transactions', {
                             screen: 'AddTransaction',
@@ -272,15 +331,8 @@ export function DashboardScreen() {
                         })
                     }
                 />
-
-                {/* Loading anggaran/target ditampilkan lewat skeleton ubin
-                    agar bentuk grid tetap stabil (PRD §8.5). */}
-                {(budgetLoading || savingLoading) && budgets.length === 0 && activeGoals.length === 0 ? (
-                    <View style={styles.loadingNote}>
-                        <Text style={styles.loadingNoteText}>Menyiapkan data anggaran & target…</Text>
-                    </View>
-                ) : null}
-            </ScrollView>
+                <ToastHost />
+            </KeyboardAvoidingView>
         </ScreenShell>
     );
 }
@@ -312,13 +364,5 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
             width: 8,
             height: 8,
             borderRadius: BorderRadius.full,
-        },
-        loadingNote: {
-            alignItems: 'center',
-            paddingVertical: 8,
-        },
-        loadingNoteText: {
-            color: colors.textTertiary,
-            fontSize: 12,
         },
     });

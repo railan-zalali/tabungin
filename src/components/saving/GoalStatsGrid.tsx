@@ -3,10 +3,10 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import Animated, { FadeInUp } from 'react-native-reanimated';
 import { BorderRadius } from '../../constants/theme';
 import { FontFamily, FontSize } from '../../constants/typography';
 import { useTheme } from '../../store/useThemeStore';
+import { Reveal } from '../common/Reveal';
 import { SectionHeader } from '../common/SectionHeader';
 
 export interface GoalStatItem {
@@ -27,9 +27,11 @@ export function GoalStatsGrid({ items, accentColor, scopeLabel, walletLabel }: G
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
 
+    // Entri lewat preset bertoken <Reveal> (MOT-3): grid dulu, ringkasan konteks
+    // menyusul — tanpa builder reanimated mentah di layar/komponen.
     return (
         <>
-            <Animated.View entering={FadeInUp.delay(140).springify()} style={styles.infoGrid}>
+            <Reveal index={0} preset="enterStack" style={styles.infoGrid}>
                 {items.map((item, idx) => (
                     <View
                         key={item.label}
@@ -48,9 +50,9 @@ export function GoalStatsGrid({ items, accentColor, scopeLabel, walletLabel }: G
                         </View>
                     </View>
                 ))}
-            </Animated.View>
+            </Reveal>
 
-            <Animated.View entering={FadeInUp.delay(180).springify()} style={styles.summaryCard}>
+            <Reveal index={1} preset="enterStack" style={styles.summaryCard}>
                 <SectionHeader
                     title="Konteks Ownership"
                     subtitle="Supaya jelas target ini berada di ruang mana dan siapa yang ikut melihat."
@@ -65,7 +67,7 @@ export function GoalStatsGrid({ items, accentColor, scopeLabel, walletLabel }: G
                         <Text style={styles.summaryValue}>{walletLabel}</Text>
                     </View>
                 </View>
-            </Animated.View>
+            </Reveal>
         </>
     );
 }

@@ -5,13 +5,15 @@ import React, { useEffect, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import Animated, { FadeInUp } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import { FontFamily, FontSize } from '../../constants/typography';
 import { useSavingStore } from '../../store/useSavingStore';
 import { Button } from '../../components/common/Button';
 import { ScreenShell } from '../../components/common/ScreenShell';
 import { AppScreenHeader } from '../../components/common/AppScreenHeader';
+import { Reveal } from '../../components/common/Reveal';
 import { SectionHeader } from '../../components/common/SectionHeader';
+import { listLayout, useReducedMotion } from '../../motion';
 import { formatInputRupiah, parseRupiah, formatCurrency } from '../../utils/currency';
 import { formatDateShort } from '../../utils/date';
 import { calculateProgress } from '../../utils/calculator';
@@ -53,6 +55,7 @@ export function SavingDetailScreen() {
     const [addNote, setAddNote] = useState('');
     const [isAdding, setIsAdding] = useState(false);
     const [showConfetti, setShowConfetti] = useState(false);
+    const isReducedMotion = useReducedMotion();
 
     useEffect(() => {
         loadGoalById(goalId);
@@ -64,11 +67,14 @@ export function SavingDetailScreen() {
         if (justCompletedGoalId !== goalId) return;
         setShowConfetti(true);
         clearJustCompleted();
+        // Tepuk haptic sekali di sini (TGT-2): overlay statis pun tetap dapat
+        // umpan balik haptic — JANGAN memicu success() lagi di tempat lain.
         HapticPattern.success();
 
-        // Timer harus dibersihkan: kalau layar ditutup sebelum 5 detik,
-        // setState akan menyasar komponen yang sudah unmount.
-        const timer = setTimeout(() => setShowConfetti(false), 5000);
+        // Timer harus dibersihkan: kalau layar ditutup sebelum 1,2 detik,
+        // setState akan menyasar komponen yang sudah unmount. Konform PRD TGT-2:
+        // perayaan maksimal ≤ 1,2 detik.
+        const timer = setTimeout(() => setShowConfetti(false), 1200);
         return () => clearTimeout(timer);
     }, [clearJustCompleted, goalId, justCompletedGoalId]);
 
@@ -130,6 +136,18 @@ export function SavingDetailScreen() {
     const hasSharingSection =
         goalMeta.isSharedGoal || sharingMembers.length > 0 || sharingActivity.length > 0;
 
+    // Isi overlay perayaan TGT-2 — dibungkus <Reveal enterTile> saat mode normal,
+    // dirender statis saat reduced-motion.
+    const confettiBody = (
+        <>
+            <Text style={styles.confettiText}>🎉</Text>
+            <Text style={styles.confettiTitle}>Selamat!</Text>
+            <Text style={styles.confettiSub}>
+                Target {currentGoal.name} sudah tercapai!
+            </Text>
+        </>
+    );
+
     return (
         <ScreenShell topInset={false} bottomInset={false}>
             <AppScreenHeader
@@ -149,23 +167,30 @@ export function SavingDetailScreen() {
                     accessibilityLiveRegion="assertive"
                     accessibilityLabel={`Selamat! Target ${currentGoal.name} sudah tercapai`}
                 >
-                    <Text style={styles.confettiText}>🎉</Text>
-                    <Text style={styles.confettiTitle}>Selamat!</Text>
-                    <Text style={styles.confettiSub}>
-                        Target {currentGoal.name} sudah tercapai!
-                    </Text>
+                    {isReducedMotion ? (
+                        // Reduced-motion: overlay statis tanpa Reveal/animasi apa pun.
+                        <View style={styles.confettiContent}>{confettiBody}</View>
+                    ) : (
+                        // Mode normal: masuk satu kali lewat preset bertoken —
+                        // diperbolehkan karena overlay sudah dibatasi ≤ 1,2 s.
+                        <Reveal preset="enterTile" style={styles.confettiContent}>
+                            {confettiBody}
+                        </Reveal>
+                    )}
                 </View>
             ) : null}
 
             <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-                <SavingGoalHero
-                    goal={currentGoal}
-                    progress={progress}
-                    isCompleted={isCompleted}
-                    wallet={wallet}
-                    meta={goalMeta}
-                    memberCount={sharingMembers.length}
-                />
+                <Reveal index={0}>
+                    <SavingGoalHero
+                        goal={currentGoal}
+                        progress={progress}
+                        isCompleted={isCompleted}
+                        wallet={wallet}
+                        meta={goalMeta}
+                        memberCount={sharingMembers.length}
+                    />
+                </Reveal>
 
                 <GoalStatsGrid
                     items={infoItems}
@@ -175,14 +200,14 @@ export function SavingDetailScreen() {
                 />
 
                 {!isCompleted ? (
-                    <Animated.View entering={FadeInUp.delay(220).springify()}>
+                    <Reveal index={1}>
                         <SavingSimulator
                             targetAmount={currentGoal.target_amount}
                             currentAmount={currentGoal.current_amount}
                             periodType={currentGoal.period_type}
                             initialSavingAmount={currentGoal.saving_per_period}
                         />
-                    </Animated.View>
+                    </Reveal>
                 ) : null}
 
                 {hasSharingSection ? (
@@ -190,14 +215,18 @@ export function SavingDetailScreen() {
                 ) : null}
 
                 {currentLogs.length > 0 ? (
-                    <Animated.View entering={FadeInUp.delay(280).springify()} style={styles.section}>
-                        <SectionHeader
-                            title="Riwayat Tabungan"
-                            subtitle={`${currentLogs.length} kontribusi tercatat`}
-                        />
-                        <View style={styles.logList}>
+                    <View style={styles.section}>
+                        <Reveal index={2}>
+                            <SectionHeader
+                                title="Riwayat Tabungan"
+                                subtitle={`${currentLogs.length} kontribusi tercatat`}
+                            />
+                        </Reveal>
+                        {/* Container list MOT-7: layout={listLayout()} untuk transisi
+                            penyisipan; entri tiap baris lewat <Reveal listItem>. */}
+                        <Animated.View style={styles.logList} layout={listLayout()}>
                             {currentLogs.map((log, idx) => (
-                                <React.Fragment key={log.id}>
+                                <Reveal key={log.id} preset="listItem" index={idx}>
                                     <View style={styles.logItem}>
                                         <View style={styles.logIcon}>
                                             <MaterialCommunityIcons
@@ -215,10 +244,10 @@ export function SavingDetailScreen() {
                                         <Text style={styles.logDate}>{formatDateShort(log.date)}</Text>
                                     </View>
                                     {idx < currentLogs.length - 1 && <View style={styles.logDivider} />}
-                                </React.Fragment>
+                                </Reveal>
                             ))}
-                        </View>
-                    </Animated.View>
+                        </Animated.View>
+                    </View>
                 ) : null}
             </ScrollView>
 
@@ -272,6 +301,11 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
             alignItems: 'center',
             justifyContent: 'center',
             zIndex: 100,
+            gap: 12,
+        },
+        // Konten di dalam Reveal/varian statis overlay perayaan TGT-2.
+        confettiContent: {
+            alignItems: 'center',
             gap: 12,
         },
         confettiText: { fontSize: 80 },

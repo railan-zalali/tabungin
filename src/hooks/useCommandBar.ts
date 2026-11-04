@@ -1,17 +1,23 @@
-// useCommandBar — hook untuk state + aksi command bar (PRD §10.3).
+// useCommandBar — hook untuk state + aksi command bar (PRD §10.3, v3 T6).
 //
 // Tanggung jawab:
 //   - Kelola nilai input
 //   - Jalankan parser (debounce 150 ms untuk preview, instan untuk submit)
 //   - Simpan ke transaction store (walletId default = dompet aktif)
+//   - CMD-2: setelah tersimpan, tampilkan toast "Tersimpan: …  [Urungkan]"
+//     selama 5 detik; undo menghapus transaksi yang baru dibuat (saldo pulih).
+//   - CMD-3: override kategori dari chip — pengguna boleh mengganti kategori
+//     sebelum Enter.
 //   - Expose sinyal shake saat parse gagal
 //   - Reduced-motion: shake diganti perubahan border (diurus di CommandBar)
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { parseCommand, buildHint, type ParseResult } from '../utils/commandParser';
+import { showToast } from '../components/common/Toast';
 import { useTransactionStore } from '../store/useTransactionStore';
 import { useWalletStore } from '../store/useWalletStore';
 import { useProfileStore } from '../store/useProfileStore';
 import { useThemeStore } from '../store/useThemeStore';
+import { formatCurrency } from '../utils/currency';
 
 export interface UseCommandBarResult {
     value: string;
@@ -24,13 +30,20 @@ export interface UseCommandBarResult {
     savedFlash: boolean;
     isEnabled: boolean;
     clear: () => void;
+    /** CMD-3: kategori yang dipilih pengguna lewat chip (nama). */
+    categoryOverride: string | null;
+    setCategoryOverride: (name: string | null) => void;
 }
 
 const DEBOUNCE_MS = 150;
 /** Lama hint "tersimpan" tampil setelah submit berhasil (CMD-5). */
 const SAVED_FLASH_MS = 2000;
+/** CMD-2: lama toast undo tampil. */
+const UNDO_TOAST_MS = 5000;
 /** Hint sukses setelah simpan (CMD-5). */
 const SAVED_HINT = 'Tersimpan. Lihat di Transaksi Terbaru di atas.';
+/** Contoh saran ketuk-untuk-isi (CMD-4, aktif lewat useCommandSuggestions). */
+export const COMMAND_EXAMPLES = ['28rb kopi', '+2jt gaji', '15rb parkir'] as const;
 
 /**
  * Hook untuk command bar. `walletId` opsional: bila tidak diisi, akan memakai
@@ -42,12 +55,14 @@ export function useCommandBar(walletId?: string): UseCommandBarResult {
     const [shake, setShake] = useState(false);
     const [savedFlash, setSavedFlash] = useState(false);
     const [isEnabled, setIsEnabled] = useState(true);
+    const [categoryOverride, setCategoryOverrideState] = useState<string | null>(null);
 
     const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const addTransaction = useTransactionStore((s) => s.addTransaction);
+    const removeTransaction = useTransactionStore((s) => s.removeTransaction);
     const loadRecent = useTransactionStore((s) => s.loadRecent);
     const refreshSummary = useTransactionStore((s) => s.refreshSummary);
     const wallets = useWalletStore((s) => s.wallets);
@@ -89,6 +104,10 @@ export function useCommandBar(walletId?: string): UseCommandBarResult {
         shakeTimerRef.current = setTimeout(() => setShake(false), 450);
     }, []);
 
+    const setCategoryOverride = useCallback((name: string | null) => {
+        setCategoryOverrideState(name);
+    }, []);
+
     const submit = useCallback(async (): Promise<boolean> => {
         const trimmed = value.trim();
         if (!trimmed) return false;
@@ -107,11 +126,14 @@ export function useCommandBar(walletId?: string): UseCommandBarResult {
             return false;
         }
 
+        // CMD-3: kategori chip menimpa hasil parser.
+        const effectiveCategory = categoryOverride ?? parsed.category;
+
         try {
-            await addTransaction({
+            const saved = await addTransaction({
                 type: parsed.type,
                 amount: parsed.amount,
-                category: parsed.category,
+                category: effectiveCategory,
                 note: parsed.description,
                 date: Date.now(),
                 wallet_id: targetWalletId,
@@ -121,6 +143,15 @@ export function useCommandBar(walletId?: string): UseCommandBarResult {
             await Promise.all([loadRecent(), refreshSummary()]);
             setValue('');
             setPreview(null);
+            setCategoryOverrideState(null);
+            // CMD-2: toast undo 5 detik. Undo = hapus transaksi yang baru
+            // saja dibuat; saldo wallet pulih lewat deleteTransaction.
+            showToast({
+                message: `Tersimpan: ${formatCurrency(saved.amount)} · ${effectiveCategory}`,
+                actionLabel: 'Urungkan',
+                onAction: () => removeTransaction(saved.id),
+                duration: UNDO_TOAST_MS,
+            });
             // CMD-5: hint sukses singkat 2 detik sebelum kembali ke idle.
             setSavedFlash(true);
             if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
@@ -136,7 +167,9 @@ export function useCommandBar(walletId?: string): UseCommandBarResult {
         value,
         walletId,
         fallbackWalletId,
+        categoryOverride,
         addTransaction,
+        removeTransaction,
         loadRecent,
         refreshSummary,
         activeProfileId,
@@ -146,6 +179,7 @@ export function useCommandBar(walletId?: string): UseCommandBarResult {
     const clear = useCallback(() => {
         setValue('');
         setPreview(null);
+        setCategoryOverrideState(null);
     }, []);
 
     // Mengetik lagi setelah simpan harus segera menutup hint sukses, kalau tidak
@@ -153,13 +187,32 @@ export function useCommandBar(walletId?: string): UseCommandBarResult {
     const updateValue = useCallback((next: string) => {
         if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
         setSavedFlash(false);
+        if (!next.trim()) setCategoryOverrideState(null);
         setValue(next);
     }, []);
 
-    const hint = useMemo(
-        () => (savedFlash ? SAVED_HINT : buildHint(preview, value)),
-        [preview, savedFlash, value]
-    );
+    const hint = useMemo(() => {
+        if (savedFlash) return SAVED_HINT;
+        const base = buildHint(preview, value);
+        // CMD-3: override tampil pada hint agar pengguna melihat kategori
+        // final sebelum Enter.
+        if (preview && categoryOverride && categoryOverride !== preview.category) {
+            return base.replace(`· ${preview.category} ·`, `· ${categoryOverride} ·`);
+        }
+        return base;
+    }, [preview, savedFlash, value, categoryOverride]);
 
-    return { value, setValue: updateValue, preview, submit, shake, hint, savedFlash, isEnabled, clear };
+    return {
+        value,
+        setValue: updateValue,
+        preview,
+        submit,
+        shake,
+        hint,
+        savedFlash,
+        isEnabled,
+        clear,
+        categoryOverride,
+        setCategoryOverride,
+    };
 }

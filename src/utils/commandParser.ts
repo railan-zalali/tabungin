@@ -26,6 +26,11 @@ export interface ParseResult {
     description: string;
     /** Nama ikon MaterialCommunityIcons untuk hint. */
     icon: string;
+    /**
+     * CMD-5: false bilakategori jatuh ke default (kategori tidak dikenal).
+     * CommandBar menampilkan catatan "disimpan sebagai Lainnya/Pemasukan".
+     */
+    categoryMatched: boolean;
 }
 
 // Pola jumlah: dua cabang agar angka panjang tanpa suffix tetap terbaca.
@@ -93,6 +98,7 @@ export function parseCommand(input: string): ParseResult | null {
         category,
         description,
         icon: iconForCategory(category),
+        categoryMatched: detectedCategory !== null,
     };
 }
 
@@ -171,11 +177,25 @@ function iconForCategory(category: string): string {
 
 /**
  * Utilitas untuk teks hint baris (CommandBar). Mengembalikan ringkasan 1 baris
- * sesuai state parse (lihat PRD §8.5).
+ * sesuai state parse (lihat PRD §8.5, CMD-5):
+ *   - tanpa nominal → instruksi menulis nominal;
+ *   - ada angka tapi absurde (mis. "+0") → pesan nominal tidak masuk akal;
+ *   - kategori tidak dikenal → catatan jatuh ke Lainnya/Pemasukan.
  */
 export function buildHint(result: ParseResult | null, raw: string): string {
-    if (!raw.trim()) return 'Contoh: 28rb kopi · +500rb gaji';
-    if (!result) return 'Belum terbaca. Coba: 28rb kopi';
+    const trimmed = raw.trim();
+    if (!trimmed) return 'Contoh: 28rb kopi · +500rb gaji';
+    if (!result) {
+        // CMD-5: bedakan "tidak ada nominal" vs "nominal tidak masuk akal".
+        return /\d/.test(trimmed)
+            ? 'Belum terbaca. Nominal tidak masuk akal, coba: 28rb kopi'
+            : 'Belum terbaca. Tulis nominalnya, coba: 28rb kopi';
+    }
     const dir = result.type === 'income' ? 'Pemasukan' : 'Pengeluaran';
-    return `${dir} · ${result.category} · Rp ${result.amount.toLocaleString('id-ID')}`;
+    const categoryNote = result.categoryMatched
+        ? ''
+        : result.type === 'income'
+            ? ' · kategori tidak dikenal, disimpan sebagai Pemasukan'
+            : ' · kategori tidak dikenal, disimpan sebagai Lainnya';
+    return `${dir} · ${result.category} · Rp ${result.amount.toLocaleString('id-ID')}${categoryNote}`;
 }

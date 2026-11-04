@@ -1,9 +1,9 @@
 // Kartu utang/piutang pada daftar. Diekstrak agar DebtListScreen cukup
-// berisi state filter + komposisi.
+// berisi state filter + komposisi. Animasi masuk bukan urusan kartu —
+// pemanggil membungkus dengan <Reveal preset="listItem"> (MOT-3).
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { BorderRadius } from '../../constants/theme';
 import { FontFamily, FontSize } from '../../constants/typography';
@@ -22,12 +22,11 @@ import type { Debt } from '../../types/debt';
 interface DebtCardProps {
     debt: Debt;
     onPress?: () => void;
-    animationDelay?: number;
     /** Titik waktu uji — default Date.now() */
     now?: number;
 }
 
-export function DebtCard({ debt, onPress, animationDelay = 0, now = Date.now() }: DebtCardProps) {
+export function DebtCard({ debt, onPress, now = Date.now() }: DebtCardProps) {
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
 
@@ -45,67 +44,66 @@ export function DebtCard({ debt, onPress, animationDelay = 0, now = Date.now() }
                     : 'neutral';
 
     return (
-        <Animated.View entering={FadeInDown.delay(animationDelay).springify()}>
-            <TouchableOpacity
-                style={styles.card}
-                onPress={onPress}
-                activeOpacity={0.85}
-                accessibilityRole="button"
-                accessibilityLabel={`Buka detail ${getDebtTypeLabel(debt.type)} dari ${debt.counterparty}`}
-            >
-                <View style={styles.topRow}>
-                    <ContextBadge
-                        icon={debt.type === 'debt' ? 'arrow-up-bold-outline' : 'arrow-down-bold-outline'}
-                        label={getDebtTypeLabel(debt.type)}
-                        tone={debt.type === 'debt' ? 'warning' : 'success'}
-                    />
-                    <ContextBadge
-                        icon={dueState === 'overdue' ? 'alert-circle-outline' : 'calendar-clock-outline'}
-                        label={getDebtDueLabel(debt, now)}
-                        tone={dueTone as 'neutral' | 'info' | 'success' | 'warning'}
-                    />
-                </View>
-
-                <View style={styles.header}>
-                    <View style={styles.counterpartyWrap}>
-                        <Text style={styles.counterparty} numberOfLines={1}>
-                            {debt.counterparty}
-                        </Text>
-                        {debt.note ? (
-                            <Text style={styles.note} numberOfLines={1}>
-                                {debt.note}
-                            </Text>
-                        ) : null}
-                    </View>
-                    <MaterialCommunityIcons
-                        name="chevron-right"
-                        size={22}
-                        color={colors.textTertiary}
-                    />
-                </View>
-
-                <ProgressBar
-                    progress={progress}
-                    color={isSettled ? colors.success : colors.primary}
-                    height={8}
-                    animationDelay={animationDelay + 120}
-                    accessibilityLabel={`Progres pembayaran ${debt.counterparty}`}
+        <TouchableOpacity
+            style={styles.card}
+            onPress={onPress}
+            activeOpacity={0.85}
+            accessibilityRole="button"
+            accessibilityLabel={`Buka detail ${getDebtTypeLabel(debt.type)} dari ${debt.counterparty}`}
+        >
+            <View style={styles.topRow}>
+                <ContextBadge
+                    icon={debt.type === 'debt' ? 'arrow-up-bold-outline' : 'arrow-down-bold-outline'}
+                    label={getDebtTypeLabel(debt.type)}
+                    tone={debt.type === 'debt' ? 'warning' : 'success'}
                 />
+                <ContextBadge
+                    icon={dueState === 'overdue' ? 'alert-circle-outline' : 'calendar-clock-outline'}
+                    label={getDebtDueLabel(debt, now)}
+                    tone={dueTone as 'neutral' | 'info' | 'success' | 'warning'}
+                />
+            </View>
 
-                <View style={styles.amountRow}>
-                    <View>
-                        <Text style={styles.amountLabel}>Sisa</Text>
-                        <Text style={[styles.amountValue, isSettled && styles.amountPaid]}>
-                            {formatCurrency(debt.remaining_amount)}
+            <View style={styles.header}>
+                <View style={styles.counterpartyWrap}>
+                    <Text style={styles.counterparty} numberOfLines={1}>
+                        {debt.counterparty}
+                    </Text>
+                    {debt.note ? (
+                        <Text style={styles.note} numberOfLines={1}>
+                            {debt.note}
                         </Text>
-                    </View>
-                    <View style={styles.amountRight}>
-                        <Text style={styles.amountLabel}>Total</Text>
-                        <Text style={styles.amountTotal}>{formatCurrency(debt.amount)}</Text>
-                    </View>
+                    ) : null}
                 </View>
-            </TouchableOpacity>
-        </Animated.View>
+                <MaterialCommunityIcons
+                    name="chevron-right"
+                    size={22}
+                    color={colors.textTertiary}
+                />
+            </View>
+
+            {/* TGT-3: progres tetap MOT-6 (scaleX); delay eksplisit tidak
+                diperlukan — stagger sudah ditangani <Reveal> di pemanggil. */}
+            <ProgressBar
+                progress={progress}
+                color={isSettled ? colors.success : colors.primary}
+                height={8}
+                accessibilityLabel={`Progres pembayaran ${debt.counterparty}`}
+            />
+
+            <View style={styles.amountRow}>
+                <View>
+                    <Text style={styles.amountLabel}>Sisa</Text>
+                    <Text style={[styles.amountValue, isSettled && styles.amountPaid]}>
+                        {formatCurrency(debt.remaining_amount)}
+                    </Text>
+                </View>
+                <View style={styles.amountRight}>
+                    <Text style={styles.amountLabel}>Total</Text>
+                    <Text style={styles.amountTotal}>{formatCurrency(debt.amount)}</Text>
+                </View>
+            </View>
+        </TouchableOpacity>
     );
 }
 

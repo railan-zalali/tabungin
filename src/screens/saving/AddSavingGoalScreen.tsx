@@ -14,13 +14,13 @@ import {
     View,
 } from 'react-native';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { FontFamily, FontSize } from '../../constants/typography';
 import { useSavingStore } from '../../store/useSavingStore';
 import { Button } from '../../components/common/Button';
 import { ScreenShell } from '../../components/common/ScreenShell';
 import { AppScreenHeader } from '../../components/common/AppScreenHeader';
+import { Reveal } from '../../components/common/Reveal';
 import { formatInputRupiah, parseRupiah } from '../../utils/currency';
 import { formatEstimatedDate } from '../../utils/date';
 import { simulateSaving } from '../../utils/calculator';
@@ -269,23 +269,25 @@ export function AddSavingGoalScreen() {
                         keyboardShouldPersistTaps="handled"
                         showsVerticalScrollIndicator={false}
                     >
-                        <GoalPreviewCard
-                            color={color}
-                            emoji={emoji}
-                            name={name}
-                            targetLabel={targetInput ? `Rp ${targetInput}` : 'Rp 0'}
-                            estimatedLabel={
-                                simulation ? formatEstimatedDate(simulation.estimatedDate) : 'Menunggu simulasi'
-                            }
-                            wallet={selectedWallet}
-                            isSharedWallet={isSharedWallet}
-                            isSharedGoal={goalMetaPreview.isSharedGoal}
-                            scopeLabel={goalMetaPreview.scopeLabel}
-                            scopeDescription={goalMetaPreview.scopeDescription}
-                        />
+                        <Reveal index={0}>
+                            <GoalPreviewCard
+                                color={color}
+                                emoji={emoji}
+                                name={name}
+                                targetLabel={targetInput ? `Rp ${targetInput}` : 'Rp 0'}
+                                estimatedLabel={
+                                    simulation ? formatEstimatedDate(simulation.estimatedDate) : 'Menunggu simulasi'
+                                }
+                                wallet={selectedWallet}
+                                isSharedWallet={isSharedWallet}
+                                isSharedGoal={goalMetaPreview.isSharedGoal}
+                                scopeLabel={goalMetaPreview.scopeLabel}
+                                scopeDescription={goalMetaPreview.scopeDescription}
+                            />
+                        </Reveal>
 
-                        <Animated.View
-                            entering={FadeInDown.delay(120).springify()}
+                        <Reveal
+                            index={1}
                             style={[styles.sectionCard, { backgroundColor: colors.surfaceElevated, borderColor: colors.border }]}
                         >
                             <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
@@ -302,9 +304,9 @@ export function AddSavingGoalScreen() {
                                 onSelect={selectWallet}
                                 errorMessage={errors.wallet}
                             />
-                        </Animated.View>
+                        </Reveal>
 
-                        <Animated.View entering={FadeInDown.delay(180).springify()}>
+                        <Reveal index={2}>
                             <GoalBasicInfoSection
                                 name={name}
                                 onNameChange={(value) => {
@@ -316,9 +318,9 @@ export function AddSavingGoalScreen() {
                                 accentColor={color}
                                 nameError={errors.name}
                             />
-                        </Animated.View>
+                        </Reveal>
 
-                        <Animated.View entering={FadeInDown.delay(240).springify()}>
+                        <Reveal index={3}>
                             <GoalAmountSection
                                 targetInput={targetInput}
                                 onTargetChange={(value) => {
@@ -336,9 +338,9 @@ export function AddSavingGoalScreen() {
                                 onPeriodChange={setPeriodType}
                                 errors={{ target: errors.target, saving: errors.saving }}
                             />
-                        </Animated.View>
+                        </Reveal>
 
-                        <Animated.View entering={FadeInDown.delay(300).springify()}>
+                        <Reveal index={4}>
                             <GoalVisualSection
                                 color={color}
                                 onColorChange={setColor}
@@ -346,7 +348,7 @@ export function AddSavingGoalScreen() {
                                 reminderEnabled={reminderEnabled}
                                 onReminderChange={setReminderEnabled}
                             />
-                        </Animated.View>
+                        </Reveal>
                     </ScrollView>
                 )}
 

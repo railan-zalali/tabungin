@@ -18,7 +18,9 @@ import {
     Text,
     View,
 } from 'react-native';
-import Animated, { FadeIn, FadeInDown, SlideInDown } from 'react-native-reanimated';
+import Animated, { FadeIn } from 'react-native-reanimated';
+import { useReducedMotion } from '../../motion';
+import { sheetIn } from '../../motion/presets';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Button } from './Button';
 import { BorderRadius, Spacing } from '../../constants/theme';
@@ -29,7 +31,6 @@ import { useWalletStore } from '../../store/useWalletStore';
 import { useProfileStore } from '../../store/useProfileStore';
 import { formatCurrency, parseRupiah } from '../../utils/currency';
 import { HapticPattern } from '../../utils/hapticPatterns';
-import { useReducedMotion } from '../../motion';
 
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'] as const;
 
@@ -50,9 +51,14 @@ interface QuickAddSheetProps {
         category: string;
         note: string;
     }) => void;
+    /**
+     * OCR-1 pintu masuk #2: ikon kamera → OcrScan langsung (CMD-6/OCR-1).
+     * Sheet ditutup dulu oleh pemanggil sebelum menavigasi.
+     */
+    onScanPress?: () => void;
 }
 
-export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced }: QuickAddSheetProps) {
+export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced, onScanPress }: QuickAddSheetProps) {
     const { colors, hapticEnabled } = useTheme();
     const reducedMotion = useReducedMotion();
 
@@ -137,9 +143,9 @@ export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced }: Qui
         onClose();
     }, [amount, canSave, category, initial?.note, onClose, onOpenAdvanced, type]);
 
-    const sheetEntrance = reducedMotion
-        ? FadeIn.duration(120)
-        : SlideInDown.duration(260).springify().damping(18);
+    // MOT-2: masuk sheet memakai preset bertoken sheetIn() (varian reduced
+    // otomatis, tanpa `.springify()` mentah).
+    const sheetEntrance = sheetIn({ reduced: reducedMotion });
 
     return (
         <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -294,6 +300,21 @@ export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced }: Qui
 
                         {/* Aksi */}
                         <View style={styles.actions}>
+                            {onScanPress ? (
+                                <Button
+                                    variant="ghost"
+                                    label="Scan struk"
+                                    accessibilityHint="Buka kamera untuk scan struk ke transaksi"
+                                    onPress={onScanPress}
+                                    icon={
+                                        <MaterialCommunityIcons
+                                            name="camera-outline"
+                                            size={18}
+                                            color={colors.primary}
+                                        />
+                                    }
+                                />
+                            ) : null}
                             <Button
                                 variant="ghost"
                                 label="Lanjutan"

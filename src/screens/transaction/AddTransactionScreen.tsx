@@ -19,6 +19,7 @@ import { BorderRadius } from '../../constants/theme';
 import { HapticPattern } from '../../utils/hapticPatterns';
 import { FontFamily, FontSize, Typography } from '../../constants/typography';
 import { useScreenLayout } from '../../hooks/useScreenLayout';
+import { useOcrPrefill } from '../../hooks/useOcrPrefill';
 import { useCategoryStore } from '../../store/useCategoryStore';
 import { useProfileStore } from '../../store/useProfileStore';
 import { useOcrStore } from '../../store/useOcrStore';
@@ -99,7 +100,6 @@ export function AddTransactionScreen() {
         merchant: number;
         category: number;
     } | null>(null);
-    const appliedPrefillRef = useRef<string | null>(null);
 
     // Struk hasil scan baru dianggap permanen setelah transaksi tersimpan.
     // Kalau form ditutup lebih dulu, baris receipt yang belum tertaut dibuang.
@@ -173,41 +173,20 @@ export function AddTransactionScreen() {
         };
     }, [editId, getTransactionById, navigation]);
 
-    // Terapkan hasil scan sekali saja. Ref mencegah nilai OCR menimpa
-    // koreksi manual saat layar re-render.
-    const ocrPrefill = route.params?.ocrPrefill;
-    useEffect(() => {
-        if (!ocrPrefill || isEditMode) return;
-        if (appliedPrefillRef.current === ocrPrefill.receiptId) return;
-        appliedPrefillRef.current = ocrPrefill.receiptId;
-
-        setTxType('expense');
-
-        if (ocrPrefill.amount !== null) {
-            setAmountInput(formatInputRupiah(String(ocrPrefill.amount)));
-            setAmountError(null);
-        }
-        if (ocrPrefill.date !== null) {
-            setDate(new Date(ocrPrefill.date));
-        }
-        if (ocrPrefill.merchant) {
-            setNote(ocrPrefill.merchant);
-        }
-        if (ocrPrefill.category) {
-            setCategory(ocrPrefill.category);
-            setCategoryError(null);
-        }
-
-        setReceiptId(ocrPrefill.receiptId);
-        setOcrImageUri(ocrPrefill.imageUri);
-        setOcrMeta({
-            overall: ocrPrefill.confidence,
-            amount: ocrPrefill.amountConfidence,
-            date: ocrPrefill.dateConfidence,
-            merchant: ocrPrefill.merchantConfidence,
-            category: ocrPrefill.categoryConfidence,
-        });
-    }, [isEditMode, ocrPrefill]);
+    // T9: prefill hasil OCR diterapkan lewat hook — form tidak menangani
+    // rincian OCR langsung (lihat src/hooks/useOcrPrefill.ts).
+    useOcrPrefill(route.params?.ocrPrefill, isEditMode, {
+        setTxType,
+        setAmountInput,
+        setCategory,
+        setNote,
+        setDate,
+        setReceiptId,
+        setOcrImageUri,
+        setOcrMeta,
+        setAmountError,
+        setCategoryError,
+    });
 
     const amount = parseRupiah(amountInput);
     const selectedWallet = wallets.find((wallet) => wallet.id === selectedWalletId);

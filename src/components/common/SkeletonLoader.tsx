@@ -1,4 +1,4 @@
-// Komponen SkeletonLoader dengan animasi shimmer
+// Komponen SkeletonLoader dengan animasi shimmer (varian reduced-motion: MOT-5).
 import React, { useEffect } from 'react';
 import { View, StyleSheet, ViewStyle } from 'react-native';
 import Animated, {
@@ -6,9 +6,11 @@ import Animated, {
     useAnimatedStyle,
     withRepeat,
     withTiming,
+    cancelAnimation,
     Easing,
 } from 'react-native-reanimated';
 import { useTheme } from '../../store/useThemeStore';
+import { useReducedMotion } from '../../motion';
 import { BorderRadius } from '../../constants/theme';
 
 interface SkeletonProps {
@@ -20,15 +22,25 @@ interface SkeletonProps {
 
 export function Skeleton({ width = '100%', height = 16, borderRadius = 8, style }: SkeletonProps) {
     const shimmer = useSharedValue(0);
+    const reducedMotion = useReducedMotion();
     const { colors } = useTheme();
 
     useEffect(() => {
+        cancelAnimation(shimmer);
+        if (reducedMotion) {
+            // MOT-5/M3: dalam mode reduce, tampil statis dengan tone netral —
+            // tanpa shimmer berulang.
+            shimmer.value = 0.4;
+            return;
+        }
         shimmer.value = withRepeat(
             withTiming(1, { duration: 1100, easing: Easing.ease }),
             -1,
             true
         );
-    }, []);
+        // Cleanup ala ctx.revert(): hentikan animasi tak-terbatas saat unmount.
+        return () => { cancelAnimation(shimmer); };
+    }, [reducedMotion, shimmer]);
 
     const shimmerStyle = useAnimatedStyle(() => ({
         opacity: 0.3 + shimmer.value * 0.4,

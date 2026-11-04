@@ -3,7 +3,6 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
-import Animated, { FadeInDown } from 'react-native-reanimated';
 import { FontFamily, FontSize } from '../../constants/typography';
 import { useTheme } from '../../store/useThemeStore';
 import { ContextBadge } from '../common/ContextBadge';
@@ -22,9 +21,10 @@ interface GoalPreviewCardProps {
     isSharedGoal: boolean;
     scopeLabel: string;
     scopeDescription: string;
-    animationDelay?: number;
 }
 
+// Kartu atom preview: tanpa animasi masuk sendiri — layar form membungkusnya
+// dengan <Reveal index={0}> (MOT-3).
 export function GoalPreviewCard({
     color,
     emoji,
@@ -36,13 +36,12 @@ export function GoalPreviewCard({
     isSharedGoal,
     scopeLabel,
     scopeDescription,
-    animationDelay = 60,
 }: GoalPreviewCardProps) {
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
 
     return (
-        <Animated.View entering={FadeInDown.delay(animationDelay).springify()}>
+        <View>
             <LinearGradient
                 colors={[color, colors.primaryDark, color]}
                 start={{ x: 0, y: 0 }}
@@ -90,7 +89,7 @@ export function GoalPreviewCard({
                     </View>
                 </View>
             </LinearGradient>
-        </Animated.View>
+        </View>
     );
 }
 

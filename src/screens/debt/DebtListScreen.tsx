@@ -2,9 +2,10 @@
 import React, { useEffect, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 
 import { BorderRadius } from '../../constants/theme';
+import { listLayout } from '../../motion';
 import { useScreenLayout } from '../../hooks/useScreenLayout';
 import { useDebtStore } from '../../store/useDebtStore';
 import { useTheme } from '../../store/useThemeStore';
@@ -13,6 +14,7 @@ import { AppScreenHeader } from '../../components/common/AppScreenHeader';
 import { ContextBadge } from '../../components/common/ContextBadge';
 import { EmptyState } from '../../components/common/EmptyState';
 import { HeroSummaryCard } from '../../components/common/HeroSummaryCard';
+import { Reveal } from '../../components/common/Reveal';
 import { ScreenShell } from '../../components/common/ScreenShell';
 import { SectionHeader } from '../../components/common/SectionHeader';
 import { SegmentedControl } from '../../components/common/SegmentedControl';
@@ -120,7 +122,8 @@ export function DebtListScreen({ embedded = false }: DebtListScreenProps = {}) {
                     <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
                 }
             >
-                <Animated.View entering={FadeInDown.delay(60).springify()}>
+                {/* MOT-3: urutan masuk lewat <Reveal> — hero → blok filter. */}
+                <Reveal index={0}>
                     <HeroSummaryCard
                         eyebrow="Ringkasan Utang & Piutang"
                         title="Sisa utang yang harus dibayar"
@@ -146,9 +149,9 @@ export function DebtListScreen({ embedded = false }: DebtListScreenProps = {}) {
                             { label: 'Terlambat', value: String(overdueCount), icon: 'alert' },
                         ]}
                     />
-                </Animated.View>
+                </Reveal>
 
-                <Animated.View entering={FadeInDown.delay(120).springify()} style={styles.filterBlock}>
+                <Reveal index={1} style={styles.filterBlock}>
                     <SectionHeader
                         title="Fokus tampilan"
                         subtitle="Saring berdasarkan arah uang atau status pelunasan."
@@ -164,7 +167,7 @@ export function DebtListScreen({ embedded = false }: DebtListScreenProps = {}) {
                             { id: 'paid', label: 'Selesai', count: paidCount },
                         ]}
                     />
-                </Animated.View>
+                </Reveal>
 
                 {isLoading && !refreshing ? (
                     <View style={styles.listWrap}>
@@ -172,7 +175,8 @@ export function DebtListScreen({ embedded = false }: DebtListScreenProps = {}) {
                         <View style={styles.skeletonPlaceholder} />
                     </View>
                 ) : visibleDebts.length === 0 ? (
-                    <Animated.View entering={FadeInUp.delay(180).springify()}>
+                    // MOT-3: empty state — fade sederhana tanpa gerak.
+                    <Reveal preset="fade">
                         <EmptyState
                             icon={filterTab === 'paid' ? 'check-circle-outline' : 'hand-coin-outline'}
                             title={EMPTY_COPY[filterTab].title}
@@ -182,18 +186,21 @@ export function DebtListScreen({ embedded = false }: DebtListScreenProps = {}) {
                                 filterTab === 'paid' ? undefined : () => navigation.navigate('AddDebt')
                             }
                         />
-                    </Animated.View>
+                    </Reveal>
                 ) : (
-                    <View style={styles.listWrap}>
+                    /* MOT-7: pergantian penyaring (item masuk/keluar) berpindah
+                        halus — layout bertoken di wadah daftar, entri item lewat
+                        <Reveal preset="listItem"> di setiap kartu. */
+                    <Animated.View style={styles.listWrap} layout={listLayout()}>
                         {visibleDebts.map((debt, index) => (
-                            <DebtCard
-                                key={debt.id}
-                                debt={debt}
-                                animationDelay={index * 70}
-                                onPress={() => navigation.navigate('DebtDetail', { debtId: debt.id })}
-                            />
+                            <Reveal key={debt.id} preset="listItem" index={index}>
+                                <DebtCard
+                                    debt={debt}
+                                    onPress={() => navigation.navigate('DebtDetail', { debtId: debt.id })}
+                                />
+                            </Reveal>
                         ))}
-                    </View>
+                    </Animated.View>
                 )}
             </ScrollView>
         </Root>

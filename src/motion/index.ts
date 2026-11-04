@@ -1,22 +1,29 @@
-// Sistem motion Tabungin (PRD §9) — kosakata GSAP, implementasi Reanimated 4.
+// Sistem motion Tabungin (PRD-v3 §6.1) — kosakata GSAP, implementasi Reanimated 4.
 //
-// Tiga jalur yang disebut PRD §9.4:
+// Tiga jalur yang disebut PRD-v3 §4:
 //   A. Native (utama)  → Reanimated 4 + modul ini
 //   B. Web (prototipe) → GSAP asli (di luar repo ini)
-//   C. Expo Web        → opsional, lihat PRD §15 #1
+//   C. Expo DOM        → opsional, default TIDAK dipakai (lihat PRD §4.2)
 //
 // Modul ini menyediakan:
-//   - MotionTokens     : turunan dari `constants/theme.ts` (satu sumber)
-//   - createTimeline   : orkestrasi multi-langkah ala `gsap.timeline()`
-//   - useReducedMotion : hook setara `gsap.matchMedia({ '(prefers-reduced-motion: reduce)': … })`
-//   - useShake         : helper untuk command-bar (PRD §9.3 #7)
-//   - useCountUp       : helper untuk angka berubah (PRD §9.3 #2)
+//   - MotionTokens         : turunan dari `constants/theme.ts` (satu sumber)
+//   - Ease                 : padanan `power3.out` dst. (lihat ./ease)
+//   - useMasterTimeline    : padanan `gsap.timeline()` — MOT-1
+//   - useTimelineTransform : per-step style worklet dari langkah timeline
+//   - presets              : enterStack/enterTile/listItemIn/sheetIn/fadeSwap — MOT-2
+//   - useReducedMotion     : setara `gsap.matchMedia({ reduce })` (Setelan ‖ sistem)
+//   - useShake             : helper command-bar (PRD-v2 §9.3 #7)
+//   - useCountUp           : helper angka berubah (PRD-v2 §9.3 #2)
+//   - usePressScale        : umpan balik tekan 0.97
 //
-// Aturan performa (PRD §9.5):
+// `createTimeline` berbasis `setTimeout` SUDAH DIHAPUS (temuan M5, MOT-1):
+// jadwal di thread JS rawan jank, tanpa pause/reverse/seek. Gunakan
+// useMasterTimeline + useTimelineTransform.
+//
+// Aturan performa (Lampiran B + PRD-v2 §9.5):
 //   - Hanya `transform` dan `opacity` yang dianimasikan
 //   - Cleanup di unmount (analog `ctx.revert()`)
-//   - Setiap animasi baru wajib punya varian reduced-motion
-import { useEffect, useRef, useState } from 'react';
+//   - Setiap animasi punya varian reduced-motion
 import { AccessibilityInfo } from 'react-native';
 import {
     Easing,
@@ -24,47 +31,70 @@ import {
     withSequence,
     withSpring,
     withTiming,
-    type SharedValue,
 } from 'react-native-reanimated';
+import { useEffect, useRef, useState } from 'react';
 import { Motion as BaseMotion } from '../constants/theme';
 import { useThemeStore } from '../store/useThemeStore';
+import { Ease } from './ease';
+import {
+    enteringFor,
+    enterStack,
+    enterTile,
+    listItemIn,
+    listLayout,
+    sheetIn,
+    sheetOut,
+    fadeSwap,
+    fadeSwapOut,
+    toastIn,
+    toastOut,
+    type RevealPreset,
+    type PresetOptions,
+} from './presets';
+import {
+    useMasterTimeline,
+    useTimelineTransform,
+    type MasterTimeline,
+    type TimelineFromSpec,
+    type TimelineStep,
+} from './masterTimeline';
+
+// Properti lintas-modul diekspor kembali agar pemakai cukup `import from '.../motion'`.
+export {
+    enteringFor,
+    enterStack,
+    enterTile,
+    listItemIn,
+    listLayout,
+    sheetIn,
+    sheetOut,
+    fadeSwap,
+    fadeSwapOut,
+    toastIn,
+    toastOut,
+};
+export type { RevealPreset, PresetOptions };
+export { useMasterTimeline, useTimelineTransform };
+export type { MasterTimeline, TimelineFromSpec, TimelineStep };
+export { Ease } from './ease';
+export type { EaseKey } from './ease';
 
 export const MotionTokens = BaseMotion;
-
-// === Easing presets (setara `power3.out`, `power2.in`, `power2.inOut`) ============
-//
-// Reanimated menerima factory Easing. Kami membungkus agar pemanggil tidak perlu
-// mengimpor `Easing` setiap kali, dan supaya reducer analytics bisa melacak varian
-// yang dipakai (nama fungsi tetap, bukan objek anonim).
-export const Ease = {
-    enter: Easing.bezier(0.16, 1, 0.3, 1), // power3.out
-    exit: Easing.bezier(0.55, 0, 1, 0.45), // power2.in
-    move: Easing.bezier(0.45, 0, 0.55, 1), // power2.inOut
-    standard: Easing.bezier(0.2, 0, 0, 1), // material standard
-    emphasized: Easing.bezier(0.2, 0, 0, 1), // material emphasized
-} as const;
 
 // === Reduced-motion detection ====================================================
 //
 // `useReducedMotion` adalah setara `gsap.matchMedia({ reducedMotion: … })`.
 // Komponen motion-aware membaca nilai ini dan memilih varian instan/fade ≤ 120 ms.
 //
+// Sumber kebenaran ganda (PRD SET-2):
+//   1. Preferensi pengguna "Kurangi gerakan" di Setelan.
+//   2. Mode reduced-motion sistem (`AccessibilityInfo`).
+//
+// Kalau salah satu aktif, hasil `true` — jadi pengguna selalu menang atas default
+// aplikasi, dan pergantian setelan langsung berlaku tanpa perlu restart.
+//
 // Di test/jsdom, `AccessibilityInfo` bisa null/undefined. Bungkus dengan try agar
 // hook tetap aman dipanggil di luar runtime RN.
-/**
- * `useReducedMotion` adalah setara `gsap.matchMedia({ reducedMotion: … })`.
- * Komponen motion-aware membaca nilai ini dan memilih varian instan/fade ≤ 120 ms.
- *
- * Sumber kebenaran ganda (PRD SET-2):
- *   1. Preferensi pengguna "Kurangi gerakan" di Setelan.
- *   2. Mode reduced-motion sistem (`AccessibilityInfo`).
- *
- * Kalau salah satu aktif, hasil `true` — jadi pengguna selalu menang atas default
- * aplikasi, dan pergantian setelan langsung berlaku tanpa perlu restart.
- *
- * Di test/jsdom, `AccessibilityInfo` bisa null/undefined. Bungkus dengan try agar
- * hook tetap aman dipanggil di luar runtime RN.
- */
 export function useReducedMotion(): boolean {
     // WAJIB `useState`, bukan `useRef`: nilai reduce-motion berubah saat listener
     // sistem dipicu atau saat pengguna mengubah setelan, dan pemanggil harus
@@ -109,73 +139,9 @@ export function useReducedMotion(): boolean {
     return userReduced || systemReduced;
 }
 
-// === createTimeline — orkestrasi multi-langkah ==================================
+// === useShake — command-bar error feedback ======================================
 //
-// Mirip `gsap.timeline({ defaults, onComplete })`. Langkah memakai posisi relatif
-// (`'<+' | '-=' | '<>'`) seperti di GSAP. Contoh:
-//
-//   const tl = createTimeline();
-//   tl.add({ to: opacity, value: 1, duration: 240, ease: 'enter' }, 0);
-//   tl.add({ to: scale,   value: 1, duration: 240, ease: 'enter' }, '<+40');
-//   tl.play();
-//
-// `play()` memulai eksekusi. `kill()` membatalkan langkah yang belum jalan.
-type EaseKey = keyof typeof Ease;
-
-interface Step {
-    to: SharedValue<number>;
-    value: number;
-    duration: number;
-    ease: EaseKey | ((t: number) => number);
-    position?: string; // e.g. '+=40', '-=80', '<+0.2'
-}
-
-export function createTimeline() {
-    const steps: { step: Step; timeMs: number }[] = [];
-    let cursor = 0;
-    let timers: ReturnType<typeof setTimeout>[] = [];
-
-    const resolvePosition = (position: string | undefined, baseTime: number): number => {
-        if (!position || position === '<' || position.startsWith('<>')) return baseTime;
-        if (position.startsWith('<+')) return baseTime + parseFloat(position.slice(2));
-        if (position.startsWith('<-')) return baseTime - parseFloat(position.slice(2));
-        if (position.startsWith('+=')) return cursor + parseFloat(position.slice(2));
-        if (position.startsWith('-=')) return cursor - parseFloat(position.slice(2));
-        return baseTime;
-    };
-
-    const add = (step: Step, position: number | string = 0) => {
-        const baseTime = typeof position === 'number' ? position : resolvePosition(position, cursor);
-        steps.push({ step, timeMs: Math.max(0, baseTime) });
-        cursor = Math.max(cursor, baseTime + step.duration);
-        return api;
-    };
-
-    const play = () => {
-        timers.forEach(clearTimeout);
-        timers = [];
-        for (const { step, timeMs } of steps) {
-            const easeFactory =
-                typeof step.ease === 'string' ? Ease[step.ease] : (step.ease as (t: number) => number);
-            const t = setTimeout(() => {
-                step.to.value = withTiming(step.value, { duration: step.duration, easing: easeFactory });
-            }, timeMs);
-            timers.push(t);
-        }
-    };
-
-    const kill = () => {
-        timers.forEach(clearTimeout);
-        timers = [];
-    };
-
-    const api = { add, play, kill, get duration() { return cursor; } };
-    return api;
-}
-
-// === useShake — command-bar error feedback (PRD §9.3 #7) ========================
-//
-// Pola: keyframes seperti di GSAP, BUKAN delay ber rantai.
+// Pola: keyframes seperti di GSAP, BUKAN delay berantai.
 // withSequence() Reanimated menjalankan nilai-nilai ini secara berurutan.
 export function useShake() {
     const offset = useSharedValue(0);
@@ -207,7 +173,7 @@ export function useShake() {
     return { offset, trigger, reset };
 }
 
-// === useCountUp — angka berubah dengan animasi (PRD §9.3 #2) ====================
+// === useCountUp — angka berubah dengan animasi ==================================
 //
 // Nilai shared di-`withTiming` ke target. Pemakai cukup bind ke `useAnimatedProps`
 // atau `Animated.Text` (lihat `AnimatedCurrency`).
@@ -226,7 +192,7 @@ export function useCountUp(target: number, duration: number = MotionTokens.durat
     return value;
 }
 
-// === usePressScale — umpan balik tekan 0.97 (PRD §9.3 #9) =======================
+// === usePressScale — umpan balik tekan 0.97 =====================================
 //
 // Semua tombol dan ubin bento memakai ini. Area sentuh minimum 48 dp ditegakkan
 // di layout, bukan di hook ini.
@@ -243,10 +209,23 @@ export const motion = {
     tokens: MotionTokens,
     ease: Ease,
     useReducedMotion,
+    useMasterTimeline,
+    useTimelineTransform,
     useShake,
     useCountUp,
     usePressScale,
-    createTimeline,
+    presets: {
+        enterStack,
+        enterTile,
+        listItemIn,
+        listLayout,
+        sheetIn,
+        sheetOut,
+        fadeSwap,
+        fadeSwapOut,
+        toastIn,
+        toastOut,
+    },
 };
 
 export default motion;

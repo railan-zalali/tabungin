@@ -12,7 +12,7 @@
 //   5. Setelan
 import React from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeIn, SlideInDown } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { BorderRadius, Spacing } from '../../constants/theme';
 import { FontFamily, FontSize } from '../../constants/typography';
@@ -21,6 +21,7 @@ import { useAuthStore } from '../../store/useAuthStore';
 import { useProfileStore } from '../../store/useProfileStore';
 import { useNotificationStore } from '../../store/useNotificationStore';
 import { useReducedMotion } from '../../motion';
+import { sheetIn } from '../../motion/presets';
 import { HapticPattern } from '../../utils/hapticPatterns';
 import Constants from 'expo-constants';
 
@@ -58,7 +59,9 @@ export function ContextSheet({
         if (fn) setTimeout(fn, 120);
     };
 
-    const entrance = reducedMotion ? FadeIn.duration(120) : SlideInDown.duration(240).springify().damping(18);
+    // MOT-2: masuk sheet memakai preset bertoken sheetIn() (varian reduced
+    // otomatis, tanpa `.springify()` mentah).
+    const entrance = sheetIn({ reduced: reducedMotion });
 
     const rows: {
         key: string;

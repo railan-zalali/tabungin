@@ -8,10 +8,12 @@ import Animated, {
     withRepeat,
     withSequence,
     withTiming,
+    cancelAnimation,
 } from 'react-native-reanimated';
 import { BorderRadius } from '../../constants/theme';
 import { FontFamily, FontSize, Typography } from '../../constants/typography';
 import { useTheme } from '../../store/useThemeStore';
+import { useReducedMotion } from '../../motion';
 import { AnimatedCurrency } from './AnimatedCurrency';
 
 interface HeroStatItem {
@@ -66,10 +68,19 @@ export function HeroSummaryCard({
     // "Spending pulse" (Konsep C §C.1.5): denyut lembut di halo kartu supaya
     // kondisi month's cash flow terbaca langsung dari hero card, tanpa harus
     // membuka laporan. Hanya denyut, bukan movimento — tidak mengganggu angka.
+    //
+    // MOT-5/M3: dalam mode reduced-motion (Setelan ‖ sistem) halo tampil statis
+    // pada tone netral 0.6 — tanpa denyut berulang.
     const pulseOpacity = useSharedValue(0.6);
+    const reducedMotion = useReducedMotion();
     useEffect(() => {
+        cancelAnimation(pulseOpacity);
         if (!pulse) {
             pulseOpacity.value = withTiming(0.6, { duration: motion.duration.normal });
+            return;
+        }
+        if (reducedMotion) {
+            pulseOpacity.value = 0.6;
             return;
         }
         pulseOpacity.value = withRepeat(
@@ -80,7 +91,10 @@ export function HeroSummaryCard({
             -1,
             false,
         );
-    }, [motion.duration.normal, pulse, pulseOpacity]);
+        // Cleanup ala ctx.revert(): hentikan animasi tak-terbatas saat unmount
+        // atau saat set efek berulang lagi.
+        return () => { cancelAnimation(pulseOpacity); };
+    }, [motion.duration.normal, pulse, reducedMotion, pulseOpacity]);
 
     const glowStyle = useAnimatedStyle(() => ({ opacity: pulseOpacity.value }));
 

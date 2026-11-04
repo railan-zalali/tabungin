@@ -1,51 +1,37 @@
-// Wrapper Tesseract on-device menggunakan react-native-tesseract-ocr.
+// Wrapper OCR on-device menggunakan Google ML Kit
+// (@react-native-ml-kit/text-recognition).
 //
-// Library ini memerlukan native .so files (sudah terinstall via npm install
-// react-native-tesseract-ocr) dan language data (traineddata) untuk Bahasa
-// Indonesia dan Inggris. Language data harus ditempatkan di:
-//   Android: app/src/main/assets/tessdata/ (ind.traineddata + eng.traineddata)
+// ML Kit Text Recognition v2 (script Latin) mendukung Bahasa Indonesia dan
+// Inggris secara on-device — tanpa traineddata manual seperti Tesseract.
+// Modul native hanya perlu ter-link lewat autolinkingReact Native, jadi
+// setelah `npm install` cukup rebuild development client (expo run:android).
 //
-// PRD menilai Opsi B (native) lebih baik untuk performa (3-8x lebih cepat WASM)
-// meski butuh custom dev client. Branch Redesign sudah menggunakan expo run:android
-// dan expo-local-authentication yang memerlukan custom build — jadi development
-// client bukan hambatan baru.
-//
-// Kontrak NativeModules.TesseractOcr:
-//   initialize?(lang: string): Promise<void>
-//   recognize(imagePath: string, language: string): Promise<string | {
+// Kontrak modul native (NativeModules.TextRecognition):
+//   recognize(imageUri: string, script?: string): Promise<{
 //     text: string;
-//     confidence?: number;       // 0-100
-//     words?: Array<{ text: string; confidence?: number }>;
+//     blocks: Array<{ text: string; lines: Array<{ text: string; ... }> }>;
 //   }>
-//   dispose?(): void | Promise<void>
 //
-// Jika modul belum tersedia (belum di-build atau traineddata kekosok), UI akan
+// Perhatian: tipe TS library v2 belum mengekspos confidence per line walau
+// implementasi ML Kit punya nilainya — karena itu confidence dibaca secara
+// defensif dan jatuh ke perkiraan heuristik bila tidak ada.
+//
+// Jika modul belum tersedia (belum di-build / autolinking gagal), UI akan
 // melempar OcrUnavailableError dan menawarkan input manual — tidak pernah crash.
 import { NativeModules } from "react-native";
+import TextRecognition, {
+    TextRecognitionScript,
+    type TextRecognitionResult,
+    type TextLine as MlkitTextLine,
+} from "@react-native-ml-kit/text-recognition";
 import type { OcrResult } from "../types/ocr";
 
 export type OcrProgressCallback = (step: string, progress: number) => void;
 
 const OCR_TIMEOUT_MS = 30_000;
-const OCR_LANGUAGE = "ind+eng";
 
-interface NativeWord {
-    text?: string;
+interface TextRecognitionWithConfidence extends MlkitTextLine {
     confidence?: number;
-}
-
-interface NativeOcrResponse {
-    text?: string;
-    confidence?: number;
-    words?: NativeWord[];
-    data?: { text?: string; confidence?: number };
-}
-
-interface TesseractNativeModule {
-    initialize?: (language: string) => Promise<void>;
-    recognize?: (imagePath: string, language: string) => Promise<string | NativeOcrResponse>;
-    recognizeTokens?: (imagePath: string, language: string) => Promise<NativeOcrResponse>;
-    dispose?: () => void | Promise<void>;
 }
 
 export class OcrUnavailableError extends Error {
@@ -62,9 +48,8 @@ export class OcrTimeoutError extends Error {
     }
 }
 
-function getNativeModule(): TesseractNativeModule | null {
-    const nativeModule = (NativeModules as Record<string, unknown>).TesseractOcr;
-    return nativeModule ? (nativeModule as TesseractNativeModule) : null;
+function isNativeLinked(): boolean {
+    return Boolean((NativeModules as Record<string, unknown>).TextRecognition);
 }
 
 function normalizeConfidence(value: number | undefined): number | null {
@@ -73,11 +58,10 @@ function normalizeConfidence(value: number | undefined): number | null {
     return Math.max(0, Math.min(100, Math.round(percent)));
 }
 
-function averageWordConfidence(words: NativeWord[] | undefined): number | null {
-    if (!words || words.length === 0) return null;
-
-    const values = words
-        .map((word) => normalizeConfidence(word.confidence))
+function averageLineConfidence(result: TextRecognitionResult): number | null {
+    const values = result.blocks
+        .flatMap((block) => block.lines as TextRecognitionWithConfidence[])
+        .map((line) => normalizeConfidence(line.confidence))
         .filter((value): value is number => value !== null);
 
     if (values.length === 0) return null;
@@ -86,7 +70,7 @@ function averageWordConfidence(words: NativeWord[] | undefined): number | null {
 
 /**
  * Perkiraan kualitas teks ketika engine tidak mengembalikan confidence.
- * Bukan pengganti confidence Tesseract, hanya sinyal kasar agar badge tidak
+ * Bukan pengganti confidence ML Kit, hanya sinyal kasar agar badge tidak
  * selalu hijau/merah.
  */
 function estimateConfidence(text: string): number {
@@ -112,7 +96,6 @@ class OcrService {
     private static instance: OcrService | null = null;
 
     private initialized = false;
-    private initializing: Promise<void> | null = null;
 
     static getInstance(): OcrService {
         if (!OcrService.instance) {
@@ -123,30 +106,14 @@ class OcrService {
 
     /** Apakah modul native terpasang. UI memakai ini untuk menonaktifkan scan. */
     isAvailable(): boolean {
-        const module = getNativeModule();
-        return Boolean(module && (module.recognize || module.recognizeTokens));
+        return isNativeLinked();
     }
 
     async initialize(): Promise<void> {
         if (!this.isAvailable()) {
             throw new OcrUnavailableError();
         }
-        if (this.initialized) return;
-        if (this.initializing) return this.initializing;
-
-        this.initializing = (async () => {
-            const module = getNativeModule();
-            if (module?.initialize) {
-                await module.initialize(OCR_LANGUAGE);
-            }
-            this.initialized = true;
-        })();
-
-        try {
-            await this.initializing;
-        } finally {
-            this.initializing = null;
-        }
+        this.initialized = true;
     }
 
     /**
@@ -165,9 +132,7 @@ class OcrService {
         onProgress?.("Menyiapkan mesin OCR...", 10);
         await this.initialize();
 
-        const module = getNativeModule();
-        const recognize = module?.recognize ?? module?.recognizeTokens;
-        if (!module || !recognize) {
+        if (!this.isAvailable()) {
             throw new OcrUnavailableError();
         }
 
@@ -180,17 +145,14 @@ class OcrService {
         });
 
         try {
-            const response = await Promise.race([
-                recognize.call(module, imageUri, OCR_LANGUAGE),
+            const result = await Promise.race([
+                TextRecognition.recognize(imageUri, TextRecognitionScript.LATIN),
                 timeout,
             ]);
 
-            const text = typeof response === "string"
-                ? response
-                : response?.text ?? response?.data?.text ?? "";
+            const text = result?.text ?? "";
             const confidence =
-                averageWordConfidence(typeof response === "string" ? undefined : response.words)
-                ?? normalizeConfidence(typeof response === "string" ? undefined : response.confidence ?? response.data?.confidence)
+                averageLineConfidence(result)
                 ?? estimateConfidence(text);
 
             onProgress?.("Membaca teks struk...", 70);
@@ -200,7 +162,7 @@ class OcrService {
                 confidence,
                 processingTimeMs: Date.now() - startedAt,
                 wordCount: text.split(/\s+/).filter(Boolean).length,
-                engine: "tesseract-native",
+                engine: "mlkit-text-recognition",
             };
         } finally {
             if (timer) clearTimeout(timer);
@@ -208,14 +170,8 @@ class OcrService {
     }
 
     async dispose(): Promise<void> {
-        const module = getNativeModule();
-        try {
-            await module?.dispose?.();
-        } catch (error) {
-            console.warn("[OcrService] Gagal dispose engine:", error);
-        } finally {
-            this.initialized = false;
-        }
+        // ML Kit tidak butuh teardown eksplisit; disiapkan untuk kontrak lama.
+        this.initialized = false;
     }
 }
 

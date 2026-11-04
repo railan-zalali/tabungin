@@ -3,10 +3,10 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import Animated, { FadeInUp } from 'react-native-reanimated';
 import { BorderRadius } from '../../constants/theme';
 import { FontFamily, FontSize } from '../../constants/typography';
 import { useTheme } from '../../store/useThemeStore';
+import { Reveal } from '../common/Reveal';
 import { SectionHeader } from '../common/SectionHeader';
 import { formatDateShort } from '../../utils/date';
 import {
@@ -30,15 +30,16 @@ function formatPermissionLabel(permissionLevel: GoalPermissionLevel | string) {
 interface SharingAccessSectionProps {
     members: GoalSharingMember[];
     activity: GoalSharingActivity[];
-    animationDelay?: number;
 }
 
-export function SharingAccessSection({ members, activity, animationDelay = 240 }: SharingAccessSectionProps) {
+// Entri seksi lewat <Reveal> internal (MOT-3): prop animationDelay dihapus —
+// pemanggil tidak lagi mengatur delay mentah.
+export function SharingAccessSection({ members, activity }: SharingAccessSectionProps) {
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
 
     return (
-        <Animated.View entering={FadeInUp.delay(animationDelay).springify()} style={styles.section}>
+        <Reveal index={0} preset="enterStack" style={styles.section}>
             <SectionHeader
                 title="Akses & Aktivitas Shared"
                 subtitle="Lihat siapa yang punya akses dan perubahan penting yang tercatat."
@@ -104,7 +105,7 @@ export function SharingAccessSection({ members, activity, animationDelay = 240 }
                     )}
                 </View>
             </View>
-        </Animated.View>
+        </Reveal>
     );
 }
 

@@ -8,7 +8,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import type { OcrExtractedData, OcrScanState, Receipt } from "../types/ocr";
+import type { OcrErrorKind, OcrExtractedData, OcrScanState, Receipt } from "../types/ocr";
 import { ocrService, OcrTimeoutError, OcrUnavailableError } from "../services/ocrService";
 import { preprocessReceiptImage } from "../utils/imagePreprocessor";
 import { extractReceiptData } from "../utils/receiptParser";
@@ -43,8 +43,15 @@ interface OcrStore extends OcrScanState {
     receiptId: string | null;
     saveReceiptImages: boolean;
     autoPurgeMonths: number;
+    /** OCR-5: jenis kesalahan untuk UI salah-sesuai-aksi. */
+    errorKind: OcrErrorKind | null;
 
     processImage: (imageUri: string, options?: ProcessImageOptions) => Promise<OcrExtractedData | null>;
+    /**
+     * OCR-4: kembali ke idle — status di-reset dan pipeline berhenti di
+     * checkpoint berikutnya (stage antar-langkah memeriksa cancelRequested).
+     */
+    cancelScan: () => Promise<void>;
     setSaveReceiptImages: (enabled: boolean) => void;
     setAutoPurgeMonths: (months: number) => void;
     getReceiptByTransactionId: (transactionId: string) => Promise<Receipt | null>;
@@ -82,22 +89,56 @@ function toFriendlyError(error: unknown): string {
     if (/permission|izin/i.test(message)) {
         return "Izin kamera diperlukan untuk scan struk.";
     }
+    if (/buram|gelap|blur|dark|kualitas|quality/i.test(message)) {
+        return "Struk buram atau gelap: teks tidak terbaca. Coba foto ulang dengan pencahayaan lebih baik, atau isi manual.";
+    }
     return "Struk belum bisa dibaca. Pastikan pencahayaan cukup atau isi manual.";
 }
+
+/** Sentinel batin: pipeline dibatalkan pengguna (OCR-4). */
+const CANCELLED = "__ocr_cancelled__";
+
+/** OCR-5: kategori kesalahan yang menentukan tindakan yang ditawarkan UI. */
+function classifyOcrError(error: unknown): OcrErrorKind {
+    if (error instanceof OcrUnavailableError) return "engine";
+    if (error instanceof OcrTimeoutError) return "timeout";
+    const message = error instanceof Error ? error.message : "";
+    if (/permission|izin/i.test(message)) return "permission";
+    if (/glass|blur|gelap|dark|kualitas|quality/i.test(message)) return "quality";
+    return "generic";
+}
+
+// Flag pembatalan pipeline (OCR-4). Modul-level karena checkpoint di dalam
+// `processImage` membaca nilai terbaru tanpa membuat store re-subscribe.
+let cancelRequested = false;
 
 export const useOcrStore = create<OcrStore>()(
     persist(
         (set, get) => ({
             ...INITIAL_SCAN_STATE,
             receiptId: null,
+            errorKind: null,
             saveReceiptImages: true,
             autoPurgeMonths: 6,
+
+            cancelScan: async () => {
+                cancelRequested = true;
+                const { receiptId } = get();
+                // Reset visual sekarang; pipeline berhenti di checkpoint
+                // berikutnya (processImage menemukan flag → throw CANCELLED).
+                set({ ...INITIAL_SCAN_STATE, receiptId: null, errorKind: null });
+                if (receiptId) {
+                    await get().discardReceipt(receiptId);
+                }
+            },
 
             processImage: async (imageUri, options = {}) => {
                 if (get().status === "processing") return null;
 
+                cancelRequested = false;
                 set({
                     ...INITIAL_SCAN_STATE,
+                    errorKind: null,
                     status: "processing",
                     currentStep: "Menyiapkan gambar...",
                     progress: 6,
@@ -129,6 +170,9 @@ export const useOcrStore = create<OcrStore>()(
                     });
                     processedUri = processed.processed ? processed.uri : null;
 
+                    // OCR-4 checkpoint: pembatalan berlaku di sela-sela tahap.
+                    if (cancelRequested) throw new Error(CANCELLED);
+
                     const shouldSave = get().saveReceiptImages;
                     let savedImageUri: string | null = null;
                     if (shouldSave) {
@@ -146,6 +190,13 @@ export const useOcrStore = create<OcrStore>()(
                             progress: Math.min(72, 20 + Math.round(progress * 0.55)),
                         });
                     });
+
+                    // OCR-5: gambar buram/gelap — OCR tidak menemukan teks.
+                    if (!ocrResult.rawText?.trim()) {
+                        throw new Error("Struk buram atau gelap: teks tidak terbaca.");
+                    }
+
+                    if (cancelRequested) throw new Error(CANCELLED);
 
                     set({ currentStep: "Mengidentifikasi nominal...", progress: 80 });
                     const categories = toCategoryOptions(useCategoryStore.getState().categories);
@@ -191,6 +242,15 @@ export const useOcrStore = create<OcrStore>()(
 
                     return extracted;
                 } catch (error) {
+                    // OCR-4: batal bukan kegagalan — kembali ke idle tanpa UI
+                    // error supaya tombol "Batal" tenang bagi pengguna.
+                    const isCancelled =
+                        error instanceof Error && error.message === CANCELLED;
+                    if (isCancelled) {
+                        set({ ...INITIAL_SCAN_STATE, receiptId: null, errorKind: null });
+                        return null;
+                    }
+
                     console.warn("[OCR] Pipeline gagal:", error);
                     if (receiptId) {
                         await markReceiptFailed(receiptId).catch(() => undefined);
@@ -200,6 +260,7 @@ export const useOcrStore = create<OcrStore>()(
                         currentStep: null,
                         progress: 0,
                         error: toFriendlyError(error),
+                        errorKind: classifyOcrError(error),
                         extractedData: null,
                         receiptId,
                     });

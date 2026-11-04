@@ -2,6 +2,12 @@
 import 'react-native-gesture-handler/jestSetup';
 import type { ReactNode } from 'react';
 
+// AsyncStorage (zustand persist + useCommandSuggestions). Tanpa mock ini,
+// jsdom tidak punya KV store dan import modul gagal.
+jest.mock('@react-native-async-storage/async-storage', () =>
+    require('@react-native-async-storage/async-storage/jest/async-storage-mock')
+);
+
 // Mock expo modules
 jest.mock('expo-sqlite', () => ({
     openDatabaseAsync: jest.fn().mockResolvedValue({
@@ -201,6 +207,11 @@ jest.mock('react-native-reanimated', () => {
         animation.stiffness = chain;
         animation.initialVelocity = chain;
         animation.withCallback = chain;
+        // Sistem motion v3 (PRD-v3 §6.1 MOT-1..2):
+        animation.initialValues = chain;
+        animation.withInitialValues = chain;
+        animation.reduceMotion = chain;
+        animation.easing = chain;
         return animation;
     };
 
@@ -254,6 +265,11 @@ jest.mock('react-native-reanimated', () => {
         FadeOut: layoutAnimation(),
         Layout: layoutAnimation(),
         SlideInDown: layoutAnimation(),
+        SlideOutDown: layoutAnimation(),
+        // Padanan Flip untuk penyisipan item daftar (MOT-7 / presets.listLayout).
+        LinearTransition: layoutAnimation(),
+        // Enum mode reduce (terverifikasi di Reanimated 4.2.1, commonTypes).
+        ReduceMotion: { System: 'system', Always: 'always', Never: 'never' },
         // no-op untuk API yang tidak dipakai tapi mungkin di-import
         useFrameCallback: () => ({}),
         useAnimatedRef: () => ({ current: null }),

@@ -14,13 +14,19 @@ import {
 import { useNavigation } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 
 import { FontFamily, FontSize } from '../../constants/typography';
 import { BorderRadius } from '../../constants/theme';
 import { useTheme } from '../../store/useThemeStore';
 import { useRecurringStore } from '../../store/useRecurringStore';
 import { useCategoryStore } from '../../store/useCategoryStore';
+import {
+    listLayout,
+    listItemIn,
+    useReducedMotion,
+} from '../../motion';
+import { Reveal } from '../../components/common/Reveal';
 import type { RecurringFrequency } from '../../database/recurringQueries';
 import type { TransactionNavigationProp } from '../../types/navigation';
 import { formatCurrency } from '../../utils/currency';
@@ -56,6 +62,8 @@ export function RecurringTransactionScreen() {
     const navigation = useNavigation<TransactionNavigationProp<'RecurringTransaction'>>();
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
+    // Setiap animasi masuk punya varian reduced-motion (G2 / MOT-2).
+    const reducedMotion = useReducedMotion();
 
     const {
         recurringTransactions,
@@ -214,7 +222,7 @@ export function RecurringTransactionScreen() {
                     />
                 }
             >
-                <Animated.View entering={FadeInDown.delay(60).springify()} style={styles.heroWrap}>
+                <Reveal index={0} style={styles.heroWrap}>
                     <LinearGradient
                         colors={[colors.primary, colors.primaryDark, colors.primary]}
                         start={{ x: 0, y: 0 }}
@@ -267,7 +275,7 @@ export function RecurringTransactionScreen() {
                             </Text>
                         </View>
                     </LinearGradient>
-                </Animated.View>
+                </Reveal>
 
                 {isLoading ? (
                     <ActivityIndicator size="large" color={colors.primary} />
@@ -285,7 +293,11 @@ export function RecurringTransactionScreen() {
                         {recurringTransactions.map((transaction, index) => (
                             <Animated.View
                                 key={transaction.id}
-                                entering={FadeInUp.delay(index * 50).springify()}
+                                // MOT-7 (padanan Flip): item tergeser berpindah
+                                // halus; item baru masuk lewat preset listItemIn
+                                // dengan varian reduced-motion.
+                                layout={listLayout({ reduced: reducedMotion })}
+                                entering={listItemIn(index, { reduced: reducedMotion })}
                                 style={[
                                     styles.card,
                                     {

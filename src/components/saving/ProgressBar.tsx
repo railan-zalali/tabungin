@@ -1,4 +1,9 @@
-// Animated progress bar untuk saving goals
+// Animated progress bar untuk saving goals.
+//
+// PRD-v3 §6.1 MOT-6: menganimasikan `width` (properti layout) melanggar aturan
+// "hanya transform/opacity" (gsap-performance). Pengisian baris sekarang lewat
+// `transform: scaleX` + `transformOrigin: 'left'` — API dan perilaku visual
+// komponen tetap sama (prop `progress`, `height`, label persen, aksesibilitas).
 import React, { useEffect } from 'react';
 import { View, Text, StyleSheet, ViewStyle } from 'react-native';
 import Animated, {
@@ -6,9 +11,11 @@ import Animated, {
     useAnimatedStyle,
     withSpring,
     withDelay,
+    cancelAnimation,
 } from 'react-native-reanimated';
 import { FontFamily, FontSize } from '../../constants/typography';
 import { useTheme } from '../../store/useThemeStore';
+import { useReducedMotion, MotionTokens } from '../../motion';
 
 interface ProgressBarProps {
     progress: number; // 0-100
@@ -31,21 +38,31 @@ export function ProgressBar({
     animationDelay = 0,
     accessibilityLabel,
 }: ProgressBarProps) {
-    const widthValue = useSharedValue(0);
+    // scaleX: 0 → 1 memenuhi persentase target.
+    const scaleValue = useSharedValue(0);
+    const reducedMotion = useReducedMotion();
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
     const resolvedColor = color ?? colors.primary;
     const clampedProgress = Math.min(Math.max(progress, 0), 100);
+    const target = clampedProgress / 100;
 
     useEffect(() => {
-        widthValue.value = withDelay(
+        cancelAnimation(scaleValue);
+        if (reducedMotion) {
+            // Varian reduced-motion: nilai langsung, tanpa spring, tanpa delay.
+            scaleValue.value = target;
+            return;
+        }
+        scaleValue.value = withDelay(
             animationDelay,
-            withSpring(clampedProgress, { damping: 20, stiffness: 100 })
+            withSpring(target, MotionTokens.spring.soft)
         );
-    }, [clampedProgress, animationDelay]);
+    }, [target, animationDelay, reducedMotion, scaleValue]);
 
     const animFill = useAnimatedStyle(() => ({
-        width: `${widthValue.value}%`,
+        opacity: scaleValue.value <= 0 ? 0 : 1,
+        transform: [{ scaleX: scaleValue.value }],
     }));
 
     return (
@@ -85,7 +102,7 @@ export function ProgressBar({
                 <Animated.View
                     style={[
                         styles.fill,
-                        { backgroundColor: resolvedColor, height },
+                        { backgroundColor: resolvedColor, height, transformOrigin: 'left' },
                         animFill,
                     ]}
                 />
@@ -116,7 +133,9 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
             borderRadius: 999,
             overflow: 'hidden',
         },
+        // Fill melebar 100% statis; pengisian visual dikontrol scaleX di atas.
         fill: {
+            width: '100%',
             borderRadius: 999,
         },
     });

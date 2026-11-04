@@ -14,6 +14,8 @@ import {
 export interface ParsedAmount {
     value: number | null;
     confidence: number;
+    /** OCR-3: kandidat nominal lain dari struk (maks 3, urut menurun). */
+    candidates?: number[];
     /** Baris sumber, berguna untuk debugging/telemetry. */
     sourceLine?: string;
 }
@@ -141,7 +143,7 @@ function isPlausibleAmount(value: number): boolean {
  */
 export function parseAmount(rawText: string): ParsedAmount {
     const text = normalizeOcrText(rawText);
-    if (!text) return { value: null, confidence: 0 };
+    if (!text) return { value: null, confidence: 0, candidates: [] };
     const lines = text.split("\n");
 
     for (const { pattern, score } of AMOUNT_KEYWORDS) {
@@ -154,8 +156,15 @@ export function parseAmount(rawText: string): ParsedAmount {
             if (sameLine.length > 0) {
                 // Baris total kadang memuat harga sebelum diskon dan total akhir.
                 // Angka terbesar pada baris total adalah kandidat terkuat.
+                // OCR-3: kandidat chips juga memuat alternate amounts dari
+                // baris item bila di baris total hanya ada satu nilai.
                 const value = Math.max(...sameLine);
-                return { value, confidence: score, sourceLine: line };
+                return {
+                    value,
+                    confidence: score,
+                    sourceLine: line,
+                    candidates: collectAmountCandidates(lines, line, sameLine),
+                };
             }
 
             // Nominal mungkin terbungkus ke baris berikutnya.
@@ -168,6 +177,7 @@ export function parseAmount(rawText: string): ParsedAmount {
                         value: Math.max(...nextAmounts),
                         confidence: Math.max(0.6, score - 0.12),
                         sourceLine: nextLine,
+                        candidates: rankCandidates(nextAmounts),
                     };
                 }
             }
@@ -176,21 +186,60 @@ export function parseAmount(rawText: string): ParsedAmount {
 
     // Fallback: angka terbesar yang masuk akal. Turunkan confidence karena
     // tidak ada penanda semantik.
-    const candidates: number[] = [];
+    const fallback: number[] = [];
     for (const line of lines) {
         if (NON_AMOUNT_LINE.test(line)) continue;
         if (DATE_LIKE.test(line) && collectAmounts(line).length === 1) continue;
-        candidates.push(...collectAmounts(line).filter(isPlausibleAmount));
+        fallback.push(...collectAmounts(line).filter(isPlausibleAmount));
     }
+    const candidates = fallback;
 
-    if (candidates.length === 0) return { value: null, confidence: 0 };
+    if (candidates.length === 0) return { value: null, confidence: 0, candidates: [] };
 
     const largest = Math.max(...candidates);
     const hasCurrencyMarker = /\b(rp|idr)\b/i.test(text);
     return {
         value: largest,
         confidence: hasCurrencyMarker ? 0.58 : 0.46,
+        candidates: rankCandidates(candidates, largest),
     };
+}
+
+/**
+ * OCR-3: susun kandidat nominal untuk UI review — maksimal 3, unik, urut
+ * menurun. Nilai utama selalu di posisi pertama.
+ */
+function rankCandidates(values: number[], first?: number): number[] {
+    const seen = new Set<number>();
+    const ranked: number[] = [];
+    const add = (value: number) => {
+        if (!Number.isFinite(value) || seen.has(value)) return;
+        seen.add(value);
+        ranked.push(value);
+    };
+    if (typeof first === 'number') add(first);
+    [...values]
+        .sort((a, b) => b - a)
+        .slice(0, 6)
+        .forEach(add);
+    return ranked.slice(0, 3);
+}
+
+/**
+ * OCR-3: gabungkan angka baris total + alternate amounts dari baris item
+ * (baris tanpa kata kunci nominal) sebagai kandidat chips review.
+ */
+function collectAmountCandidates(lines: string[], totalLine: string, sameLine: number[]): number[] {
+    if (sameLine.length >= 3) return rankCandidates(sameLine);
+    const alternates: number[] = [];
+    for (const line of lines) {
+        if (line === totalLine) continue;
+        if (NON_AMOUNT_LINE.test(line)) continue;
+        if (DATE_LIKE.test(line) && collectAmounts(line).length === 1) continue;
+        if (AMOUNT_KEYWORDS.some(({ pattern }) => pattern.test(line))) continue;
+        alternates.push(...collectAmounts(line).filter(isPlausibleAmount));
+    }
+    return rankCandidates([...sameLine, ...alternates]);
 }
 
 function collectAmounts(line: string): number[] {
@@ -425,6 +474,7 @@ export function extractReceiptData(
     return {
         amount: amount.value,
         amountConfidence,
+        amountCandidates: amount.candidates ?? [],
         date: date.value,
         dateConfidence,
         merchant: merchant.value,

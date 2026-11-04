@@ -1,10 +1,14 @@
-// Layar scan struk (PRD OCR Integration §4.2).
+// Layar scan struk (PRD-v3 T8 / OCR-1..5).
 //
 // Satu layar menangani seluruh state: idle → kamera/galeri → processing →
-// review → error. Hasil review diteruskan ke AddTransaction sebagai prefill,
-// sehingga form yang dipakai tetap form transaksi yang sudah ada.
+// review → error. Berbeda dari perilaku lama, hasil review kini bisa:
+//   - OCR-2: disimpan LANGSUNG dari layar review ("Simpan transaksi"), atau
+//     diteruskan ke AddTransaction sebagai prefill (tombol "Lanjutan").
+//   - OCR-4: pipeline dibatalkan kapan pun dari overlay proses ("Batal").
+//   - OCR-5: kegagalan tampil spesifik per jenis (izin/gambar/mesin) dengan
+//     aksi yang relevan, bukan satu pesan generik.
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { Alert, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import * as ImagePicker from "expo-image-picker";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -13,17 +17,22 @@ import { BorderRadius } from "../../constants/theme";
 import { FontFamily, FontSize, Typography } from "../../constants/typography";
 import { useScreenLayout } from "../../hooks/useScreenLayout";
 import { useOcrStore } from "../../store/useOcrStore";
+import { useProfileStore } from "../../store/useProfileStore";
+import { useTransactionStore } from "../../store/useTransactionStore";
+import { useWalletStore } from "../../store/useWalletStore";
 import { useTheme } from "../../store/useThemeStore";
+import { showToast } from "../../components/common/Toast";
 import { ocrService } from "../../services/ocrService";
-import type { OcrPrefill } from "../../types/ocr";
+import type { OcrPrefill, OcrErrorKind } from "../../types/ocr";
 import type { TransactionNavigationProp } from "../../types/navigation";
+import { formatRupiah } from "../../utils/currency";
 import { AppScreenHeader } from "../../components/common/AppScreenHeader";
 import { Button } from "../../components/common/Button";
 import { ContentPanel } from "../../components/common/ContentPanel";
 import { ScreenShell } from "../../components/common/ScreenShell";
 import { StatePanel } from "../../components/common/StatePanel";
 import { CameraViewfinder } from "../../components/ocr/CameraViewfinder";
-import { OcrConfirmationForm } from "../../components/ocr/OcrConfirmationForm";
+import { OcrConfirmationForm, type OcrPrefillDraft } from "../../components/ocr/OcrConfirmationForm";
 import { OcrProcessingOverlay } from "../../components/ocr/OcrProcessingOverlay";
 
 const TIPS = [
@@ -44,6 +53,38 @@ const TIPS = [
     },
 ];
 
+/** OCR-5: salindia kesalahan per jenis berbeda-beda + aksi yang cocok. */
+const ERROR_COPY: Record<
+    OcrErrorKind,
+    { icon: string; title: string; description: string }
+> = {
+    permission: {
+        icon: "lock-open-remove",
+        title: "Izin kamera dibutuhkan",
+        description: "Izin kamera diperlukan untuk scan struk. Buka Setelan dan izinkan Kamera, atau pilih foto dari galeri.",
+    },
+    quality: {
+        icon: "image-off-outline",
+        title: "Gambar tidak terbaca",
+        description: "Struk terlalu buram, kurang cahaya, tidak tegak, terpotong, atau terlalu dekat. Foto ulang dengan tips di bawah.",
+    },
+    timeout: {
+        icon: "timer-alert-outline",
+        title: "Analisis terlalu lama",
+        description: "Analisis struk memakan waktu terlalu lama. Coba jpeg/UKURAN lebih kecil, atau pilih foto galeri.",
+    },
+    engine: {
+        icon: "engine-off-outline",
+        title: "Mesin OCR belum aktif",
+        description: "Mesin OCR belum terpasang di build ini. Isi transaksi secara manual, ya — pencatatan tetap jalan.",
+    },
+    generic: {
+        icon: "receipt-text-remove-outline",
+        title: "Struk belum terbaca",
+        description: "Coba foto ulang dengan pencahayaan lebih baik, atau isi manual.",
+    },
+};
+
 export function OcrScanScreen() {
     const navigation = useNavigation<TransactionNavigationProp<"OcrScan">>();
     const { colors } = useTheme();
@@ -57,15 +98,18 @@ export function OcrScanScreen() {
         imageUri,
         extractedData,
         error,
+        errorKind,
         receiptId,
         saveReceiptImages,
         processImage,
         reset,
         discardCurrentScan,
+        cancelScan,
     } = useOcrStore();
 
     const [mode, setMode] = useState<"idle" | "camera">("idle");
     const [picking, setPicking] = useState(false);
+    const [saving, setSaving] = useState(false);
     const ocrAvailable = ocrService.isAvailable();
 
     // Receipt yang hasilnya sudah diteruskan ke form tidak boleh dibuang saat
@@ -136,32 +180,117 @@ export function OcrScanScreen() {
         }
     }, [picking, runPipeline]);
 
-    const handleUseResult = useCallback(() => {
-        if (!extractedData || !receiptId) return;
+    const normalizeDraft = useCallback(
+        (draft: OcrPrefillDraft): OcrPrefillDraft =>
+            draft.merchant && draft.merchant.trim().length > 0
+                ? { ...draft, merchant: draft.merchant.trim() }
+                : { ...draft, merchant: draft.merchant },
+        [],
+    );
 
-        const prefill: OcrPrefill = {
-            amount: extractedData.amount,
-            date: extractedData.date,
-            merchant: extractedData.merchant,
-            category: extractedData.suggestedCategory,
-            receiptId,
-            imageUri,
-            confidence: extractedData.overallConfidence,
-            amountConfidence: extractedData.amountConfidence,
-            dateConfidence: extractedData.dateConfidence,
-            merchantConfidence: extractedData.merchantConfidence,
-            categoryConfidence: extractedData.categoryConfidence,
-        };
+    /** Bungkus nilai hasil edit/koreksi di review jadi `OcrPrefill`. */
+    const draftToPrefill = useCallback(
+        (draft: OcrPrefillDraft): OcrPrefill | null => {
+            if (!extractedData || !receiptId) return null;
+            return {
+                amount: draft.amount ?? extractedData.amount,
+                date: draft.date ?? extractedData.date,
+                merchant:
+                    draft.merchant !== null && draft.merchant.trim().length > 0
+                        ? draft.merchant.trim()
+                        : extractedData.merchant,
+                category: draft.category ?? extractedData.suggestedCategory,
+                receiptId,
+                imageUri,
+                confidence: extractedData.overallConfidence,
+                amountConfidence: extractedData.amountConfidence,
+                dateConfidence: extractedData.dateConfidence,
+                merchantConfidence: extractedData.merchantConfidence,
+                categoryConfidence: extractedData.categoryConfidence,
+            };
+        },
+        [extractedData, imageUri, receiptId],
+    );
 
-        handedOffRef.current = true;
-        reset();
-        navigation.navigate("AddTransaction", { ocrPrefill: prefill });
-    }, [extractedData, imageUri, navigation, receiptId, reset]);
+    /** OCR-2 "Lanjutan": kirim hasil edit ke AddTransaction sebagai prefill. */
+    const handleUseResult = useCallback(
+        (draft: OcrPrefillDraft) => {
+            const prefill = draftToPrefill(normalizeDraft(draft));
+            if (!prefill) return;
+
+            handedOffRef.current = true;
+            reset();
+            navigation.navigate("AddTransaction", { ocrPrefill: prefill });
+        },
+        [draftToPrefill, navigation, normalizeDraft, reset],
+    );
+
+    /** OCR-2 "Simpan transaksi": menyimpan langsung dari layar review. */
+    const handleSaveDirect = useCallback(
+        async (draft: OcrPrefillDraft) => {
+            if (!receiptId || saving) return;
+            const draftAmount = draft.amount ?? extractedData?.amount ?? null;
+            if (!draftAmount || draftAmount <= 0) return;
+
+            const walletId = useWalletStore.getState().wallets[0]?.id;
+            const profileId = useProfileStore.getState().activeProfileId;
+
+            setSaving(true);
+            try {
+                const transaction =
+                    await useTransactionStore.getState().addTransaction({
+                        type: "expense",
+                        amount: draftAmount,
+                        category: draft.category ?? "Lainnya",
+                        note: draft.merchant?.trim() || null,
+                        date: draft.date ?? Date.now(),
+                        profile_id: profileId ?? "",
+                        wallet_id: walletId,
+                        receipt_id: receiptId,
+                        source: "ocr",
+                    });
+
+                if (receiptId) {
+                    await useOcrStore.getState().linkReceipt(receiptId, transaction.id);
+                    handedOffRef.current = true;
+                }
+
+                showToast({
+                    message: `Tersimpan: ${formatRupiah(transaction.amount)}`,
+                    actionLabel: "Urungkan",
+                    onAction: () => {
+                        void useTransactionStore.getState().removeTransaction(transaction.id);
+                    },
+                });
+
+                reset();
+                // Pindah ke Beranda supaya saldo & transaksi terbaru langsung
+                // terlihat — konfirmasi visual yang jelas di ToastHost.
+                navigation.navigate("Dashboard");
+            } catch (saveError) {
+                console.warn("[OcrScan] Gagal menyimpan hasil OCR:", saveError);
+                Alert.alert(
+                    "Gagal menyimpan",
+                    "Transaksi belum tersimpan. Coba lagi, atau pakai tombol Lanjutan untuk mengedit form lengkap.",
+                );
+            } finally {
+                setSaving(false);
+            }
+        },
+        [extractedData, navigation, receiptId, reset, saving],
+    );
 
     const handleManual = useCallback(() => {
         void discardCurrentScan();
         navigation.goBack();
     }, [discardCurrentScan, navigation]);
+
+    // OCR-4: batal dari overlay / layar proses — pipeline berhenti di
+    // checkpoint berikutnya, receipt yatim dibuang.
+    const handleCancelScan = useCallback(() => {
+        void cancelScan();
+        setMode("idle");
+    }, [cancelScan]);
 
     // ── Kamera aktif ────────────────────────────────────────────────
     if (mode === "camera") {
@@ -177,7 +306,12 @@ export function OcrScanScreen() {
                     busy={status === "processing"}
                 />
                 {status === "processing" ? (
-                    <OcrProcessingOverlay step={currentStep} progress={progress} imageUri={imageUri} />
+                    <OcrProcessingOverlay
+                        step={currentStep}
+                        progress={progress}
+                        imageUri={imageUri}
+                        onCancel={handleCancelScan}
+                    />
                 ) : null}
             </View>
         );
@@ -189,7 +323,12 @@ export function OcrScanScreen() {
             <ScreenShell topInset={false} bottomInset surfaceVariant="alt">
                 <AppScreenHeader title="Membaca struk" subtitle="Hasil akan ditampilkan untuk kamu periksa." variant="transparent" />
                 <View style={styles.processingWrap}>
-                    <OcrProcessingOverlay step={currentStep} progress={progress} imageUri={imageUri} />
+                    <OcrProcessingOverlay
+                        step={currentStep}
+                        progress={progress}
+                        imageUri={imageUri}
+                        onCancel={handleCancelScan}
+                    />
                 </View>
             </ScreenShell>
         );
@@ -201,7 +340,7 @@ export function OcrScanScreen() {
             <ScreenShell topInset={false} bottomInset surfaceVariant="alt">
                 <AppScreenHeader
                     title="Periksa hasil scan"
-                    subtitle="Pastikan nominal dan tanggal sudah benar sebelum masuk ke form."
+                    subtitle="Cukup ketuk baris yang perlu dikoreksi, lalu simpan."
                     showBack
                     onBackPress={() => {
                         void discardCurrentScan();
@@ -217,6 +356,8 @@ export function OcrScanScreen() {
                         <OcrConfirmationForm
                             extracted={extractedData}
                             imageUri={imageUri}
+                            saving={saving}
+                            onSave={handleSaveDirect}
                             onUse={handleUseResult}
                             onRetake={() => {
                                 void discardCurrentScan();
@@ -230,8 +371,11 @@ export function OcrScanScreen() {
         );
     }
 
-    // ── Error / fallback ────────────────────────────────────────────
+    // ── Error / fallback (OCR-5: spesifik per jenis) ───────────────
     if (status === "error") {
+        const kind: OcrErrorKind = errorKind ?? "generic";
+        const copy = ERROR_COPY[kind] ?? ERROR_COPY.generic;
+        const canRetry = kind !== "engine";
         return (
             <ScreenShell topInset={false} bottomInset surfaceVariant="alt">
                 <AppScreenHeader
@@ -249,22 +393,87 @@ export function OcrScanScreen() {
                     contentContainerStyle={[styles.content, { paddingBottom: contentBottomSpacing }]}
                 >
                     <StatePanel
-                        icon="receipt-text-remove-outline"
-                        title="Struk belum terbaca"
-                        description={error ?? "Coba foto ulang dengan pencahayaan lebih baik, atau isi manual."}
+                        icon={copy.icon as never}
+                        title={copy.title}
+                        description={copy.description}
                         tone="warning"
                     />
+
+                    {kind === "quality" ? (
+                        <ContentPanel>
+                            <Text style={styles.sectionTitle}>Supaya terbaca</Text>
+                            <View style={styles.tipList}>
+                                {TIPS.slice(0, 2).map((tip) => (
+                                    <View key={tip.title} style={styles.tipRow}>
+                                        <MaterialCommunityIcons
+                                            name={tip.icon as never}
+                                            size={18}
+                                            color={colors.primary}
+                                        />
+                                        <View style={{ flex: 1 }}>
+                                            <Text style={styles.tipTitle}>{tip.title}</Text>
+                                            <Text style={styles.tipBody}>{tip.body}</Text>
+                                        </View>
+                                    </View>
+                                ))}
+                            </View>
+                        </ContentPanel>
+                    ) : null}
+
                     <View style={styles.actions}>
-                        <Button
-                            label="Coba scan lagi"
-                            onPress={() => {
-                                void discardCurrentScan();
-                                setMode("camera");
-                            }}
-                            fullWidth
-                            icon={<MaterialCommunityIcons name="camera-retake-outline" size={18} color={colors.textInverse} />}
-                        />
-                        <Button label="Isi manual saja" variant="secondary" onPress={handleManual} fullWidth />
+                        {canRetry ? (
+                            <>
+                                <Button
+                                    label="Coba scan lagi"
+                                    onPress={() => {
+                                        void discardCurrentScan();
+                                        setMode("camera");
+                                    }}
+                                    fullWidth
+                                    icon={
+                                        <MaterialCommunityIcons
+                                            name="camera-retake-outline"
+                                            size={18}
+                                            color={colors.textInverse}
+                                        />
+                                    }
+                                />
+                                <Button
+                                    label="Pilih dari galeri"
+                                    variant="secondary"
+                                    onPress={handlePickFromGallery}
+                                    loading={picking}
+                                    fullWidth
+                                    icon={
+                                        <MaterialCommunityIcons
+                                            name="image-multiple-outline"
+                                            size={18}
+                                            color={colors.primary}
+                                        />
+                                    }
+                                />
+                            </>
+                        ) : null}
+                        {kind === "permission" ? (
+                            <Button
+                                label="Buka Setelan aplikasi"
+                                variant="secondary"
+                                onPress={() => {
+                                    // OCR-5: tindakan langsung ke Setelan, bukan
+                                    // memberi tahu pengguna "coba lagi".
+                                    void Linking.openSettings();
+                                }}
+                                fullWidth
+                                icon={
+                                    <MaterialCommunityIcons
+                                        name="cog-outline"
+                                        size={18}
+                                        color={colors.primary}
+                                    />
+                                }
+                            />
+                        ) : null}
+                        <Button label="Isi manual saja" variant="ghost" onPress={handleManual} fullWidth />
                     </View>
                 </ScrollView>
             </ScreenShell>
@@ -291,10 +500,10 @@ export function OcrScanScreen() {
                         <MaterialCommunityIcons name="line-scan" size={34} color={colors.primary} />
                     </View>
                     <Text style={styles.heroEyebrow}>OCR on-device</Text>
-                    <Text style={styles.heroTitle}>Foto struk, form langsung terisi</Text>
+                    <Text style={styles.heroTitle}>Foto struk, transaksi langsung tersimpan</Text>
                     <Text style={styles.heroBody}>
-                        Teks dibaca langsung di perangkat. Tidak ada struk yang diunggah untuk proses OCR,
-                        dan semua hasil tetap bisa kamu koreksi.
+                        Teks dibaca langsung di perangkat — kamu periksa dulu hasilnya, koreksi cukup
+                        ketuk, lalu simpan. Tidak ada struk yang diunggah.
                     </Text>
 
                     <View style={styles.actions}>

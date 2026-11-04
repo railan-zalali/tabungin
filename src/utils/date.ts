@@ -58,11 +58,20 @@ export function formatTime(timestamp: number): string {
 }
 
 /**
- * Format bulan dan tahun: "Maret 2025"
+ * Format bulan panjang + tahun: "Maret 2025"
  */
 export function formatMonthYear(timestamp: number): string {
     const date = new Date(timestamp);
     return `${BULAN_PANJANG[date.getMonth()]} ${date.getFullYear()}`;
+}
+
+/**
+ * Format bulan singkat + tahun: "Nov 2025" — dipakai chip periode konteks
+ * Beranda (PRD-v3 HOME-2: chip menampilkan periode ringkas, bukan tanggal penuh).
+ */
+export function formatMonthShort(timestamp: number): string {
+    const date = new Date(timestamp);
+    return `${BULAN_SINGKAT[date.getMonth()]} ${date.getFullYear()}`;
 }
 
 /**

@@ -1,22 +1,26 @@
 // RecentTransactionsBentoTile — ubin transaksi terbaru (PRD §10.2 HOME-6).
 //
-// Menampilkan 5 transaksi terakhir. Saat baris baru masuk (mis. lewat command
-// bar atau FAB sheet), animasi `FadeInDown` ringan diterapkan (PRD §9.3 #4).
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import Animated, { FadeInDown } from 'react-native-reanimated';
+// Menampilkan 5 transaksi terakhir. Baris baru dari command bar / FAB sheet
+// masuk dengan MOT–7 (padanan Flip): layout={listLayout()} + entering
+// listItemIn(i) bertoken — baris yang tergeser tidak lompat (v3 Fase 2).
+import React, { useMemo } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { BentoTile, type BentoTileWidth } from './BentoGrid';
 import { BorderRadius, Spacing } from '../../constants/theme';
 import { FontFamily, FontSize } from '../../constants/typography';
 import { useTheme } from '../../store/useThemeStore';
 import { formatCurrency } from '../../utils/currency';
+import { motion } from '../../motion';
 import type { Transaction } from '../../types/transaction';
 
 interface RecentTransactionsBentoTileProps {
     transactions: Transaction[];
     onPressSeeAll?: () => void;
     onPressTransaction?: (id: string) => void;
+    /** HOME-4: aksi ajakan saat daftar kosong (mis. buka pencatatan). */
+    onPressEmpty?: () => void;
     /** Maks baris yang ditampilkan (default 5). */
     max?: number;
     isLoading?: boolean;
@@ -25,18 +29,21 @@ interface RecentTransactionsBentoTileProps {
 }
 
 /**
- * Ubin daftar 5 transaksi terakhir di Beranda. Baris baru di-mount dengan
- * entrance FadeInDown agar command bar terasa “menyuntikkan” transaksi.
+ * Ubin daftar 5 transaksi terbaru di Beranda. Baris baru di-mount dengan
+ * MOT-7 (listLayout + listItemIn) agar command bar terasa “menyuntikkan”
+ * transaksi, dan baris yang tergeser berpindah halus — tidak lompat.
  */
 export function RecentTransactionsBentoTile({
     transactions,
     onPressSeeAll,
     onPressTransaction,
+    onPressEmpty,
     max = 5,
     isLoading = false,
     width = 'full',
 }: RecentTransactionsBentoTileProps) {
-    const { colors, motion } = useTheme();
+    const { colors } = useTheme();
+    const reducedMotion = motion.useReducedMotion();
     const visible = transactions.slice(0, max);
 
     return (
@@ -71,13 +78,31 @@ export function RecentTransactionsBentoTile({
                     <Text style={[styles.empty, { color: colors.textTertiary }]}>
                         Belum ada transaksi. Coba command bar di bawah atau tombol [+].
                     </Text>
+                    {/* HOME-4: ajakan satu aksi — bukan angka nol dingin. */}
+                    {onPressEmpty ? (
+                        <Pressable
+                            onPress={onPressEmpty}
+                            accessibilityRole="button"
+                            accessibilityLabel="Catat transaksi pertama"
+                            hitSlop={8}
+                            style={styles.emptyCta}
+                            testID="recent-empty-cta"
+                        >
+                            <Text style={[styles.emptyCtaText, { color: colors.primary }]}>
+                                Catat transaksi pertama →
+                            </Text>
+                        </Pressable>
+                    ) : null}
                 </View>
             ) : (
                 <View style={styles.list}>
                     {visible.map((tx, index) => (
                         <Animated.View
                             key={tx.id}
-                            entering={FadeInDown.delay(index * 30).duration(motion.duration.fast)}
+                            // MOT-7 (padanan Flip): baris tergeser berpindah
+                            // halus; entri baris baru lewat preset bertoken.
+                            layout={motion.presets.listLayout({ reduced: reducedMotion })}
+                            entering={motion.presets.listItemIn(index, { reduced: reducedMotion })}
                             style={styles.row}
                         >
                             <View
@@ -199,11 +224,22 @@ const styles = StyleSheet.create({
     },
     emptyWrap: {
         paddingVertical: Spacing.md,
+        alignItems: 'center',
+        gap: Spacing.sm,
     },
     empty: {
         fontFamily: FontFamily.body,
         fontSize: FontSize.caption,
         textAlign: 'center',
+    },
+    emptyCta: {
+        minHeight: 44,
+        justifyContent: 'center',
+        paddingHorizontal: Spacing.lg,
+    },
+    emptyCtaText: {
+        fontFamily: FontFamily.bodyBold,
+        fontSize: FontSize.caption,
     },
     skel: {
         height: 10,

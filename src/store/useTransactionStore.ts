@@ -16,6 +16,8 @@ import {
 } from '../database/transactionQueries';
 import type { TransactionTotals } from '../database/transactionQueries';
 import { isSameDay, startOfDay, endOfDay } from '../utils/date';
+import { fetchReceiptByTransactionId, deleteReceipt } from '../database/receiptQueries';
+import { deleteReceiptImage } from '../services/receiptStorageService';
 import { calculateStreak, type StreakResult } from '../utils/streakCalculator';
 import { useWalletStore } from './useWalletStore';
 import { useProfileStore } from './useProfileStore';
@@ -158,6 +160,20 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
 
     removeTransaction: async (id) => {
         await deleteTransaction(id);
+        // T5 (CMD-2 undo): transaksi yang dihapus tidak boleh meninggalkan
+        // receipt yatim — baris receipt terpaut dihancurkan bersama gambar
+        // berkasnya. Kegagalan pembersihan tidak membatalkan penghapusan.
+        try {
+            const receipt = await fetchReceiptByTransactionId(id);
+            if (receipt) {
+                if (receipt.image_uri) {
+                    await deleteReceiptImage(receipt.image_uri).catch(() => undefined);
+                }
+                await deleteReceipt(receipt.id);
+            }
+        } catch (error) {
+            if (__DEV__) console.warn('[useTransactionStore] pembersihan receipt gagal:', error);
+        }
         set((state) => ({
             transactions: state.transactions.filter((t) => t.id !== id),
             recentTransactions: state.recentTransactions.filter((t) => t.id !== id),

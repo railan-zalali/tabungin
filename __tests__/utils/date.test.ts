@@ -4,6 +4,7 @@ import {
     formatDateGroup,
     formatTime,
     formatMonthYear,
+    formatMonthShort,
     formatEstimatedDate,
     isSameDay,
     startOfDay,
@@ -60,6 +61,13 @@ describe('formatMonthYear', () => {
     it('formats month and year', () => {
         const ts = new Date(2025, 2, 15).getTime();
         expect(formatMonthYear(ts)).toBe('Maret 2025');
+    });
+});
+
+describe('formatMonthShort', () => {
+    it('chip periode konteks: bulan singkat + tahun ("Nov 2025", PRD-v3 HOME-2)', () => {
+        const ts = new Date(2025, 10, 5).getTime();
+        expect(formatMonthShort(ts)).toBe('Nov 2025');
     });
 });
 

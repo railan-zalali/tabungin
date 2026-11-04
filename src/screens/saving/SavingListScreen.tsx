@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import { BorderRadius } from '../../constants/theme';
 import { useScreenLayout } from '../../hooks/useScreenLayout';
 import { formatCurrency } from '../../utils/currency';
@@ -15,11 +15,13 @@ import { AppScreenHeader } from '../../components/common/AppScreenHeader';
 import { ContextBadge } from '../../components/common/ContextBadge';
 import { EmptyState } from '../../components/common/EmptyState';
 import { HeroSummaryCard } from '../../components/common/HeroSummaryCard';
+import { Reveal } from '../../components/common/Reveal';
 import { ScreenShell } from '../../components/common/ScreenShell';
 import { SectionHeader } from '../../components/common/SectionHeader';
 import { SegmentedControl } from '../../components/common/SegmentedControl';
 import { SavingGoalCard } from '../../components/saving/SavingGoalCard';
 import { SavingGoalCardSkeleton } from '../../components/common/SkeletonLoader';
+import { listLayout } from '../../motion';
 import type { SavingNavigationProp } from '../../types/navigation';
 
 type FilterTab = 'all' | 'personal' | 'shared' | 'completed';
@@ -123,7 +125,7 @@ export function SavingListScreen({ embedded = false }: SavingListScreenProps = {
                 contentContainerStyle={[styles.content, { paddingBottom: contentBottomSpacing }]}
                 refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
             >
-                <Animated.View entering={FadeInDown.delay(60).springify()}>
+                <Reveal index={0}>
                     <HeroSummaryCard
                         eyebrow="Ringkasan Progres"
                         title="Total dana yang sudah terkumpul"
@@ -138,9 +140,9 @@ export function SavingListScreen({ embedded = false }: SavingListScreenProps = {
                             </>
                         }
                     />
-                </Animated.View>
+                </Reveal>
 
-                <Animated.View entering={FadeInDown.delay(120).springify()} style={styles.filterBlock}>
+                <Reveal index={1} style={styles.filterBlock}>
                     <SectionHeader
                         title="Fokus tampilan"
                         subtitle="Pilih dulu konteks yang ingin kamu evaluasi sekarang."
@@ -161,7 +163,7 @@ export function SavingListScreen({ embedded = false }: SavingListScreenProps = {
                         <ContextBadge icon="account-group-outline" label="Dompet bersama" tone="info" />
                         <ContextBadge icon="check-circle-outline" label="Selesai" tone="success" />
                     </View>
-                </Animated.View>
+                </Reveal>
 
                 {isLoading && !refreshing ? (
                     <View style={styles.listWrap}>
@@ -169,7 +171,7 @@ export function SavingListScreen({ embedded = false }: SavingListScreenProps = {
                         <SavingGoalCardSkeleton />
                     </View>
                 ) : filteredGoals.length === 0 ? (
-                    <Animated.View entering={FadeInUp.delay(180).springify()} style={styles.emptyWrap}>
+                    <Reveal preset="fade" style={styles.emptyWrap}>
                         <EmptyState
                             icon={filterTab === 'completed' ? 'check-circle-outline' : 'piggy-bank-outline'}
                             title={
@@ -189,19 +191,21 @@ export function SavingListScreen({ embedded = false }: SavingListScreenProps = {
                             actionLabel={filterTab === 'completed' ? undefined : 'Buat target'}
                             onAction={filterTab === 'completed' ? undefined : () => navigation.navigate('AddSavingGoal')}
                         />
-                    </Animated.View>
+                    </Reveal>
                 ) : (
-                    <View style={styles.listWrap}>
+                    // Container list MOT-7: layout={listLayout()} untuk transisi
+                    // penyisipan/penghapusan; entri item lewat <Reveal listItem>.
+                    <Animated.View style={styles.listWrap} layout={listLayout()}>
                         {filteredGoals.map(({ goal }, index) => (
-                            <SavingGoalCard
-                                key={goal.id}
-                                goal={goal}
-                                animationDelay={index * 80}
-                                onPress={() => navigation.navigate('SavingDetail', { goalId: goal.id })}
-                                onAddSaving={() => navigation.navigate('SavingDetail', { goalId: goal.id })}
-                            />
+                            <Reveal key={goal.id} preset="listItem" index={index}>
+                                <SavingGoalCard
+                                    goal={goal}
+                                    onPress={() => navigation.navigate('SavingDetail', { goalId: goal.id })}
+                                    onAddSaving={() => navigation.navigate('SavingDetail', { goalId: goal.id })}
+                                />
+                            </Reveal>
                         ))}
-                    </View>
+                    </Animated.View>
                 )}
             </ScrollView>
         </Root>

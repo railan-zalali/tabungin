@@ -6,9 +6,10 @@
 //   - CMD-3: parse gagal memicu shake (bukan hanya ganti warna border).
 //   - CMD-6: pada reduced-motion shake tidak bergerak, hanya ganti warna.
 import React from 'react';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, Pressable } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { CommandBar } from '../../src/components/common/CommandBar';
+import { ToastHost } from '../../src/components/common/Toast';
 import { useWalletStore } from '../../src/store/useWalletStore';
 import { useTransactionStore } from '../../src/store/useTransactionStore';
 import * as motionModule from '../../src/motion';
@@ -91,7 +92,9 @@ describe('CommandBar (PRD §10.3)', () => {
         });
         (
             useTransactionStore as never as { setState: (s: unknown) => void }
-        ).setState({ addTransaction: jest.fn().mockResolvedValue(undefined) });
+        ).setState({
+            addTransaction: jest.fn().mockResolvedValue({ id: 't1', amount: 28000, category: 'Makan & Minum' }),
+        });
 
         const { trigger, spy } = mockShake();
 
@@ -130,4 +133,130 @@ describe('CommandBar (PRD §10.3)', () => {
         const { toJSON } = render(<CommandBar />);
         expect(toJSON()).not.toBeNull();
     });
+
+    // === Fase 2 (PRD-v3) ================================================
+
+    it('CMD-5: mengandung catatan kategori tidak dikenal pada hint', async () => {
+        const { getByLabelText, getByText } = render(<CommandBar />);
+        fireEvent.changeText(getByLabelText('Catat cepat'), '28rb xyz');
+        await waitFor(
+            () => {
+                expect(getByText(/kategori tidak dikenal/)).toBeTruthy();
+            },
+            { timeout: 2000 }
+        );
+    });
+
+    it('CMD-5: nominal tidak masuk akal terbedakan dari tanpa nominal', async () => {
+        const { getByLabelText, getByText } = render(<CommandBar />);
+        fireEvent.changeText(getByLabelText('Catat cepat'), '+0 kopi');
+        fireEvent(getByLabelText('Kirim transaksi'), 'press');
+        await waitFor(() => {
+            expect(getByText(/nominal tidak masuk akal/i)).toBeTruthy();
+        });
+    });
+
+    it('CMD-6: ikon kamera membuka OcrScan lewat onScanPress', () => {
+        const onScanPress = jest.fn();
+        const { getByLabelText } = render(<CommandBar onScanPress={onScanPress} />);
+        fireEvent.press(getByLabelText('Pindai struk'));
+        expect(onScanPress).toHaveBeenCalledTimes(1);
+    });
+
+    it('CMD-4: menampilkan contoh ketuk-untuk-isi saat fokus & kosong, isi input saat ditekan', async () => {
+        const { getByLabelText, getByText, queryByLabelText } = render(<CommandBar />);
+        // Placeholder juga terbaca sebagai teks — pakai label a11y chip.
+        expect(queryByLabelText('Isi contoh 28rb kopi')).toBeNull();
+        fireEvent(getByLabelText('Catat cepat'), 'focus');
+        // Sesi saran dibaca dari AsyncStorage (async) — tunggu siap.
+        await waitFor(() => expect(queryByLabelText('Isi contoh 28rb kopi')).not.toBeNull(), {
+            timeout: 2000,
+        });
+        expect(getByLabelText('Isi contoh +2jt gaji')).toBeTruthy();
+        expect(getByLabelText('Isi contoh 15rb parkir')).toBeTruthy();
+        fireEvent.press(getByLabelText('Isi contoh 28rb kopi'));
+        expect(getByLabelText('Catat cepat').props.value).toBe('28rb kopi');
+    });
+
+    it('CMD-3: chip kategori dapat diketuk untuk mengganti kategori sebelum Enter', async () => {
+        const add = jest.fn().mockResolvedValue({ id: 't1', amount: 28000, category: 'Transport' });
+        stubTransactionStore({ addTransaction: add });
+
+        const { getByLabelText, getByText } = render(<CommandBar />);
+        fireEvent.changeText(getByLabelText('Catat cepat'), '28rb kopi');
+        await waitFor(() => expect(getByLabelText(/Ganti kategori Makan & Minum/)).toBeTruthy(), {
+            timeout: 2000,
+        });
+
+        fireEvent.press(getByLabelText(/Ganti kategori Makan & Minum/));
+        await waitFor(() => expect(getByText('Pilih kategori')).toBeTruthy());
+        fireEvent.press(getByLabelText('Kategori Transport'));
+
+        // Chip mengubah kategori → kirim → addTransaction memakai override.
+        fireEvent.press(getByLabelText('Kirim transaksi'));
+        await waitFor(() => expect(add).toHaveBeenCalled(), { timeout: 2000 });
+        expect(add.mock.calls[0][0]).toMatchObject({ category: 'Transport' });
+    });
+
+    it('CMD-1: tombol kirim & hapus punya hitSlop sehingga area sentuh ≥ 48 dp', () => {
+        const onScanPress = jest.fn();
+        const screen = render(<CommandBar onScanPress={onScanPress} />);
+        // hitSlop tidak diteruskan ke host element; kunjungi instans
+        // komponen via UNSAFE query props.
+        const pressableWithLabel = (label: string) => {
+            const all = screen.UNSAFE_queryAllByProps({ accessibilityLabel: label });
+            return all.find((el) => typeof (el.props as { onPress?: unknown }).onPress === 'function');
+        };
+        const sendEl = pressableWithLabel('Kirim transaksi');
+        expect(sendEl?.props.hitSlop).toBeTruthy();
+        fireEvent.changeText(screen.getByLabelText('Catat cepat'), '28rb kopi');
+        expect(pressableWithLabel('Bersihkan input')?.props.hitSlop).toBeTruthy();
+        expect(pressableWithLabel('Pindai struk')?.props.hitSlop).toBeTruthy();
+    });
+
+    it('CMD-2: setelah simpan, toast "Tersimpan" tampil dan Urungkan menghapus transaksinya', async () => {
+        const add = jest.fn().mockResolvedValue({ id: 'tx-9', amount: 28000, category: 'Makan & Minum' });
+        const remove = jest.fn().mockResolvedValue(undefined);
+        stubTransactionStore({ addTransaction: add, removeTransaction: remove });
+
+        const { getByLabelText, getByText } = render(
+            <>
+                <CommandBar />
+                <ToastHost />
+            </>
+        );
+
+        fireEvent.changeText(getByLabelText('Catat cepat'), '28rb kopi');
+        fireEvent.press(getByLabelText('Kirim transaksi'));
+
+        await waitFor(() => expect(getByText(/Tersimpan: Rp 28\.000/)).toBeTruthy(), {
+            timeout: 3000,
+        });
+        fireEvent.press(getByLabelText('Urungkan: Tersimpan: Rp 28.000 · Makan & Minum'));
+        await waitFor(() => expect(remove).toHaveBeenCalledWith('tx-9'));
+    });
 });
+
+/**
+ * Stub aksi store transaksi (juga aksi async lain yang dipicu submit) supaya
+ * jalur sukses tidak menyentuh mock DB dari jest.setup.
+ */
+function stubTransactionStore(actions: Record<string, jest.Mock>) {
+    const original = useTransactionStore.getState();
+    (
+        useTransactionStore as never as {
+            setState: (s: Record<string, unknown>) => void;
+        }
+    ).setState({
+        ...actions,
+        // Aksi turunan submit yang tidak boleh menyentuh DB nyata dalam test.
+        loadRecent: jest.fn().mockResolvedValue(undefined),
+        refreshSummary: jest.fn().mockResolvedValue(undefined),
+        loadStreak: jest.fn().mockResolvedValue(undefined),
+    });
+    // Dompet aktif: submit butuh `fallbackWalletId` non-kosong.
+    (
+        useWalletStore as never as { setState: (s: Record<string, unknown>) => void }
+    ).setState({ wallets: [{ id: 'w1', balance: 100_000 }] as never });
+    return original;
+}

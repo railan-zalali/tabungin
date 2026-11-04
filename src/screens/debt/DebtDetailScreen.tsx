@@ -5,10 +5,11 @@ import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'rea
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import Animated, { FadeInDown, FadeInUp } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 
 import { BorderRadius } from '../../constants/theme';
 import { FontFamily, FontSize } from '../../constants/typography';
+import { listLayout } from '../../motion';
 import { useScreenLayout } from '../../hooks/useScreenLayout';
 import { useDebtStore } from '../../store/useDebtStore';
 import { useTheme } from '../../store/useThemeStore';
@@ -29,10 +30,13 @@ import { cancelDebtReminder } from '../../utils/notificationService';
 import { AppScreenHeader } from '../../components/common/AppScreenHeader';
 import { ContextBadge } from '../../components/common/ContextBadge';
 import { EmptyState } from '../../components/common/EmptyState';
+import { Reveal } from '../../components/common/Reveal';
 import { ScreenShell } from '../../components/common/ScreenShell';
 import { SectionHeader } from '../../components/common/SectionHeader';
+import { showToast } from '../../components/common/Toast';
 import { ProgressBar } from '../../components/saving/ProgressBar';
 import { AddPaymentModal } from '../../components/debt/AddPaymentModal';
+import { HapticPattern } from '../../utils/hapticPatterns';
 import type { TransactionNavigationProp, TransactionStackParamList } from '../../types/navigation';
 
 type DebtDetailRoute = RouteProp<TransactionStackParamList, 'DebtDetail'>;
@@ -139,6 +143,17 @@ export function DebtDetailScreen() {
                     await editDebt(debt.id, { status: 'paid', remaining_amount: 0 });
                     await cancelDebtReminder(debt.id);
                     await Promise.all([loadDebtById(debtId), loadSummary()]);
+
+                    // TGT-2: umpan balik sukses setelah data benar-benar tersimpan.
+                    // Toast hanya dipancarkan di sini (HOST sudah terpasang di
+                    // Beranda); haptic mengikuti gate `utils/hapticPatterns`.
+                    HapticPattern.success();
+                    showToast({
+                        message:
+                            debt.type === 'receivable'
+                                ? `${debt.counterparty} melunas — piutang tertagih 🎉`
+                                : `${debt.counterparty} lunas — utang beres 🎉`,
+                    });
                 },
             },
         ]);
@@ -171,13 +186,16 @@ export function DebtDetailScreen() {
                     variant="transparent"
                 />
                 <View style={styles.emptyWrap}>
-                    <EmptyState
-                        icon="alert-circle-outline"
-                        title="Utang tidak ditemukan"
-                        description="Data ini mungkin sudah dihapus atau belum selesai dimuat."
-                        actionLabel="Kembali"
-                        onAction={() => navigation.goBack()}
-                    />
+                    {/* MOT-3: empty state — fade sederhana tanpa gerak. */}
+                    <Reveal preset="fade">
+                        <EmptyState
+                            icon="alert-circle-outline"
+                            title="Utang tidak ditemukan"
+                            description="Data ini mungkin sudah dihapus atau belum selesai dimuat."
+                            actionLabel="Kembali"
+                            onAction={() => navigation.goBack()}
+                        />
+                    </Reveal>
                 </View>
             </ScreenShell>
         );
@@ -214,7 +232,8 @@ export function DebtDetailScreen() {
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={[styles.content, { paddingBottom: contentBottomSpacing + 96 }]}
             >
-                <Animated.View entering={FadeInDown.delay(60).springify()} style={styles.heroCard}>
+                {/* MOT-3: hero → rincian → riwayat, satu urutan Reveal. */}
+                <Reveal index={0} style={styles.heroCard}>
                     <View style={styles.heroBadges}>
                         <ContextBadge
                             icon={debt.type === 'debt' ? 'arrow-up-bold-outline' : 'arrow-down-bold-outline'}
@@ -244,9 +263,9 @@ export function DebtDetailScreen() {
                         label={`${progress}% terbayar`}
                         accessibilityLabel={`Progres pembayaran ${debt.counterparty}`}
                     />
-                </Animated.View>
+                </Reveal>
 
-                <Animated.View entering={FadeInDown.delay(120).springify()} style={styles.block}>
+                <Reveal index={1} style={styles.block}>
                     <SectionHeader title="Rincian" />
                     <View style={styles.infoGrid}>
                         {infoRows.map((row) => (
@@ -256,9 +275,9 @@ export function DebtDetailScreen() {
                             </View>
                         ))}
                     </View>
-                </Animated.View>
+                </Reveal>
 
-                <Animated.View entering={FadeInDown.delay(180).springify()} style={styles.block}>
+                <Reveal index={2} style={styles.block}>
                     <SectionHeader
                         title="Riwayat Pembayaran"
                         subtitle={`${currentPayments.length} transaksi tercatat`}
@@ -273,11 +292,14 @@ export function DebtDetailScreen() {
                             onAction={canPay ? openPaymentModal : undefined}
                         />
                     ) : (
-                        <View style={styles.paymentList}>
+                        // MOT-7: entri baris bertoken; pergantian data
+                        // (pembayaran baru) berpindah halus via listLayout.
+                        <Animated.View style={styles.paymentList} layout={listLayout()}>
                             {currentPayments.map((payment, index) => (
-                                <Animated.View
+                                <Reveal
                                     key={payment.id}
-                                    entering={FadeInUp.delay(index * 60).springify()}
+                                    preset="listItem"
+                                    index={index}
                                     style={styles.paymentRow}
                                 >
                                     <View style={styles.paymentLeft}>
@@ -294,11 +316,11 @@ export function DebtDetailScreen() {
                                         size={20}
                                         color={colors.success}
                                     />
-                                </Animated.View>
+                                </Reveal>
                             ))}
-                        </View>
+                        </Animated.View>
                     )}
-                </Animated.View>
+                </Reveal>
             </ScrollView>
 
             <View style={styles.footer}>

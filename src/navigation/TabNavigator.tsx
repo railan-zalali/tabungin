@@ -278,6 +278,16 @@ function CustomTabBar({ state, navigation }: BottomTabBarProps) {
                         params: initial,
                     })
                 }
+                onScanPress={() => {
+                    // OCR-1 pintu masuk #2: sheet ditutup dulu supaya tidak
+                    // menumpuk di atas layar scan (_CMD-6/OCR-1).
+                    setQuickAddOpen(false);
+                    (navigation as unknown as {
+                        navigate: (name: string, params: object) => void;
+                    }).navigate('Transactions', {
+                        screen: 'OcrScan',
+                    });
+                }}
             />
         </View>
     );

@@ -9,6 +9,8 @@ import {
     fetchTransactions,
     fetchTransactionsTotals,
 } from '../../src/database/transactionQueries';
+import * as receiptQueries from '../../src/database/receiptQueries';
+import * as receiptStorageService from '../../src/services/receiptStorageService';
 import { useProfileStore } from '../../src/store/useProfileStore';
 import { useAuthStore } from '../../src/store/useAuthStore';
 
@@ -20,6 +22,7 @@ jest.mock('../../src/database/transactionQueries', () => ({
     insertTransaction: jest.fn(),
     updateTransaction: jest.fn(),
     deleteTransaction: jest.fn(),
+    fetchTransactionDates: jest.fn(),
     fetchMonthlySummary: jest.fn(),
     fetchCategorySummary: jest.fn(),
     fetchMonthlyData: jest.fn(),
@@ -141,5 +144,70 @@ describe('loadMoreTransactions', () => {
         await useTransactionStore.getState().loadMoreTransactions();
 
         expect(mockFetchTransactions).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('removeTransaction — pembersihan receipt yatim (T5/CMD-2)', () => {
+    let deleteTransactionMock: jest.Mock;
+    let deleteImageSpy: jest.SpyInstance;
+    let deleteReceiptSpy: jest.SpyInstance;
+    let fetchReceiptSpy: jest.SpyInstance;
+
+    beforeEach(() => {
+        const queries = require('../../src/database/transactionQueries') as Record<string, jest.Mock>;
+        deleteTransactionMock = queries.deleteTransaction;
+        deleteTransactionMock.mockResolvedValue(undefined);
+        // Aksi turunan `removeTransaction` yang menyentuh DB ringkasan.
+        queries.fetchMonthlySummary.mockResolvedValue({ totalIncome: 0, totalExpense: 0 });
+        queries.fetchTransactionDates.mockResolvedValue([]);
+        fetchReceiptSpy = jest.spyOn(receiptQueries, 'fetchReceiptByTransactionId');
+        deleteReceiptSpy = jest.spyOn(receiptQueries, 'deleteReceipt').mockResolvedValue(undefined);
+        deleteImageSpy = jest
+            .spyOn(receiptStorageService, 'deleteReceiptImage')
+            .mockResolvedValue(undefined);
+    });
+
+    afterEach(() => {
+        fetchReceiptSpy.mockRestore();
+        deleteReceiptSpy.mockRestore();
+        deleteImageSpy.mockRestore();
+    });
+
+    it('menghapus receipt terpaut + gambarnya saat transaksi dihapus', async () => {
+        fetchReceiptSpy.mockResolvedValue({
+            id: 'r1',
+            transaction_id: 'tx-1',
+            image_uri: 'file://receipt.jpg',
+            processing_status: 'done',
+        } as never);
+
+        useTransactionStore.setState({
+            transactions: [{ id: 'tx-1' } as never],
+            recentTransactions: [{ id: 'tx-1' } as never],
+        });
+
+        await useTransactionStore.getState().removeTransaction('tx-1');
+
+        expect(deleteTransactionMock).toHaveBeenCalledWith('tx-1');
+        // Berkas gambar dibersihkan sebelum baris receipt dihapus.
+        expect(deleteImageSpy).toHaveBeenCalledWith('file://receipt.jpg');
+        expect(deleteReceiptSpy).toHaveBeenCalledWith('r1');
+        // Baris transaksi keluar dari daftar (T5).
+        expect(useTransactionStore.getState().recentTransactions).toHaveLength(0);
+    });
+
+    it('tanpa receipt terpaut: penghapusan transaksi tetap jalan tanpa menyentuh receipts', async () => {
+        fetchReceiptSpy.mockResolvedValue(null);
+
+        useTransactionStore.setState({
+            transactions: [{ id: 'tx-2' } as never],
+            recentTransactions: [{ id: 'tx-2' } as never],
+        });
+
+        await useTransactionStore.getState().removeTransaction('tx-2');
+
+        expect(deleteTransactionMock).toHaveBeenCalledWith('tx-2');
+        expect(deleteReceiptSpy).not.toHaveBeenCalled();
+        expect(deleteImageSpy).not.toHaveBeenCalled();
     });
 });

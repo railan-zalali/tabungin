@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
     Dimensions,
     FlatList,
@@ -12,12 +12,14 @@ import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import Animated, { FadeInDown } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import { BorderRadius } from '../../constants/theme';
 import { FontFamily, FontSize, Typography } from '../../constants/typography';
 import { ProfileColorChoices } from '../../constants/colors';
 import { formatInputRupiah, parseRupiah } from '../../utils/currency';
 import { HapticPattern } from '../../utils/hapticPatterns';
+import { motion, useMasterTimeline } from '../../motion';
+import { useTimelineTransform } from '../../motion/masterTimeline';
 import { ScreenShell } from '../../components/common/ScreenShell';
 import { Button } from '../../components/common/Button';
 import { useTheme } from '../../store/useThemeStore';
@@ -83,6 +85,156 @@ function resolveSlidePalette(colors: ReturnType<typeof useTheme>['colors'], acce
         default:
             return { bg: colors.primaryBg, ring: colors.primaryLight, text: colors.primary };
     }
+}
+
+/**
+ * Satu slide onboarding — ONB-1 (PRD-v3 §6.4).
+ *
+ * Dua pemakaian `FadeInDown.delay(index*80).springify()` (delay berantai
+ * manual) diganti SATU timeline per slide (MOT-1, padanan `gsap.timeline()`):
+ *   judul → ilustrasi/stage → badan
+ * Timeline `restart()` saat slide jadi aktif — offset tidak bergantung pada
+ * indeks slide (tak ada delay berantai `index*80`). Mode reduce: tanpa
+ * animasi (konten instanul statis).
+ */
+function OnboardingSlide({
+    slide,
+    palette,
+    isActive,
+    accentColor,
+    setAccentColor,
+    goalName,
+    setGoalName,
+    goalInput,
+    setGoalInput,
+}: {
+    slide: Slide;
+    palette: ReturnType<typeof resolveSlidePalette>;
+    isActive: boolean;
+    accentColor: string;
+    setAccentColor: (color: string) => void;
+    goalName: string;
+    setGoalName: (v: string) => void;
+    goalInput: string;
+    setGoalInput: (v: string) => void;
+}) {
+    const { colors } = useTheme();
+    const styles = React.useMemo(() => getStyles(colors), [colors]);
+    const reducedMotion = motion.useReducedMotion();
+
+    // ── ONB-1: satu timeline per slide — judul → ilustrasi → badan ──────
+    // Timelines DIBUAT SEKALI per mount slide; langkahnya dimainkan ulang
+    // dengan restart() tiap slide aktif (tanpa delay berantai manual).
+    const M = motion.tokens;
+    const tl = useMasterTimeline();
+    const title = tl.from({ y: 14, opacity: 0 }, 0, { label: 'title', duration: M.duration.normal });
+    const stage = tl.from({ scale: 0.94, opacity: 0 }, 'title+=60', { label: 'stage', duration: M.duration.slow });
+    const body = tl.from({ y: 10, opacity: 0 }, 'stage+=90', { label: 'body', duration: M.duration.normal });
+
+    const titleStyle = useTimelineTransform(tl, title);
+    const stageStyle = useTimelineTransform(tl, stage);
+    const bodyStyle = useTimelineTransform(tl, body);
+
+    useEffect(() => {
+        if (reducedMotion || !isActive) return;
+        tl.restart();
+        // Kill timeline saat unmount dijalankan lewat cleanup internal;
+        // `seek(0)` saat slide tidak aktif supaya sisa offset tidak
+        // terlihat bila FlatsList slide posisi windowing memasang ulang.
+        return () => {
+            tl.kill();
+        };
+    }, [isActive, reducedMotion, tl]);
+
+    // Pemilih warna & target (slide interaktif, Konsep C §C.1.1).
+    const stageContent =
+        slide.id === 'color' ? (
+            <View style={styles.interactiveStage}>
+                <View style={[styles.previewCard, { backgroundColor: accentColor }]}>
+                    <MaterialCommunityIcons name="account" size={36} color={colors.textInverse} />
+                    <Text style={styles.previewName}>Profil Utama</Text>
+                </View>
+                <View style={styles.colorRow}>
+                    {ProfileColorChoices.map((choice) => (
+                        <TouchableOpacity
+                            key={choice}
+                            style={[
+                                styles.colorSwatch,
+                                { backgroundColor: choice },
+                                accentColor === choice ? styles.colorSwatchActive : null,
+                            ]}
+                            onPress={() => {
+                                setAccentColor(choice);
+                                HapticPattern.selection();
+                            }}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Pilih warna ${choice}`}
+                            accessibilityState={{ selected: accentColor === choice }}
+                        >
+                            {accentColor === choice ? (
+                                <MaterialCommunityIcons name="check" size={18} color={colors.textInverse} />
+                            ) : null}
+                        </TouchableOpacity>
+                    ))}
+                </View>
+            </View>
+        ) : slide.id === 'goal' ? (
+            <View style={styles.interactiveStage}>
+                <TextInput
+                    style={styles.goalNameInput}
+                    value={goalName}
+                    onChangeText={setGoalName}
+                    placeholder="Contoh: Dana darurat"
+                    placeholderTextColor={colors.textDisabled}
+                    accessibilityLabel="Nama target pertama"
+                />
+                <TextInput
+                    style={styles.goalAmountInput}
+                    value={goalInput}
+                    onChangeText={(value) => setGoalInput(formatInputRupiah(value))}
+                    placeholder="0"
+                    placeholderTextColor={colors.textDisabled}
+                    keyboardType="numeric"
+                    accessibilityLabel="Nominal target pertama"
+                />
+                <Text style={styles.goalHint}>Boleh dikosongkan, bisa dibuat nanti.</Text>
+            </View>
+        ) : (
+            <View style={[styles.iconStage, { backgroundColor: palette.bg }]}>
+                <View style={[styles.iconRing, { backgroundColor: palette.ring }]} />
+                <MaterialCommunityIcons name={slide.icon as any} size={84} color={palette.text} />
+            </View>
+        );
+
+    if (reducedMotion) {
+        // ONB-1 mode reduce: fade instan → tanpa transform, konten statis.
+        return (
+            <View style={[styles.slide, { width: SCREEN_WIDTH }]}>
+                <View style={[styles.slideCard, { backgroundColor: colors.panelSurface }]}>
+                    {stageContent}
+                    <View style={styles.slideCopy}>
+                        <Text style={styles.slideTitle}>{slide.title}</Text>
+                        <Text style={styles.slideDescription}>{slide.description}</Text>
+                    </View>
+                </View>
+            </View>
+        );
+    }
+
+    return (
+        <View style={[styles.slide, { width: SCREEN_WIDTH }]}>
+            <View style={[styles.slideCard, { backgroundColor: colors.panelSurface }]}>
+                {/* Urutan ONB-1: judul → ilustrasi/stage → badan */}
+                <Animated.View style={titleStyle}>
+                    <Text style={styles.slideTitle}>{slide.title}</Text>
+                </Animated.View>
+                <Animated.View style={stageStyle}>{stageContent}</Animated.View>
+                <Animated.View style={bodyStyle}>
+                    <Text style={styles.slideDescription}>{slide.description}</Text>
+                </Animated.View>
+            </View>
+        </View>
+    );
 }
 
 export function OnboardingScreen() {
@@ -155,72 +307,17 @@ export function OnboardingScreen() {
                 renderItem={({ item, index }) => {
                     const palette = resolveSlidePalette(colors, item.accent);
                     return (
-                        <Animated.View entering={FadeInDown.delay(index * 80).springify()} style={[styles.slide, { width: SCREEN_WIDTH }]}>
-                            <View style={[styles.slideCard, { backgroundColor: colors.panelSurface }]}>
-                                {item.id === 'color' ? (
-                                    <View style={styles.interactiveStage}>
-                                        <View style={[styles.previewCard, { backgroundColor: accentColor }]}>
-                                            <MaterialCommunityIcons name="account" size={36} color={colors.textInverse} />
-                                            <Text style={styles.previewName}>Profil Utama</Text>
-                                        </View>
-                                        <View style={styles.colorRow}>
-                                            {ProfileColorChoices.map((choice) => (
-                                                <TouchableOpacity
-                                                    key={choice}
-                                                    style={[
-                                                        styles.colorSwatch,
-                                                        { backgroundColor: choice },
-                                                        accentColor === choice ? styles.colorSwatchActive : null,
-                                                    ]}
-                                                    onPress={() => {
-                                                        setAccentColor(choice);
-                                                        HapticPattern.selection();
-                                                    }}
-                                                    accessibilityRole="button"
-                                                    accessibilityLabel={`Pilih warna ${choice}`}
-                                                    accessibilityState={{ selected: accentColor === choice }}
-                                                >
-                                                    {accentColor === choice ? (
-                                                        <MaterialCommunityIcons name="check" size={18} color={colors.textInverse} />
-                                                    ) : null}
-                                                </TouchableOpacity>
-                                            ))}
-                                        </View>
-                                    </View>
-                                ) : item.id === 'goal' ? (
-                                    <View style={styles.interactiveStage}>
-                                        <TextInput
-                                            style={styles.goalNameInput}
-                                            value={goalName}
-                                            onChangeText={setGoalName}
-                                            placeholder="Contoh: Dana darurat"
-                                            placeholderTextColor={colors.textDisabled}
-                                            accessibilityLabel="Nama target pertama"
-                                        />
-                                        <TextInput
-                                            style={styles.goalAmountInput}
-                                            value={goalInput}
-                                            onChangeText={(value) => setGoalInput(formatInputRupiah(value))}
-                                            placeholder="0"
-                                            placeholderTextColor={colors.textDisabled}
-                                            keyboardType="numeric"
-                                            accessibilityLabel="Nominal target pertama"
-                                        />
-                                        <Text style={styles.goalHint}>Boleh dikosongkan, bisa dibuat nanti.</Text>
-                                    </View>
-                                ) : (
-                                    <View style={[styles.iconStage, { backgroundColor: palette.bg }]}>
-                                        <View style={[styles.iconRing, { backgroundColor: palette.ring }]} />
-                                        <MaterialCommunityIcons name={item.icon as any} size={84} color={palette.text} />
-                                    </View>
-                                )}
-
-                                <View style={styles.slideCopy}>
-                                    <Text style={styles.slideTitle}>{item.title}</Text>
-                                    <Text style={styles.slideDescription}>{item.description}</Text>
-                                </View>
-                            </View>
-                        </Animated.View>
+                        <OnboardingSlide
+                            slide={item}
+                            palette={palette}
+                            isActive={index === currentIndex}
+                            accentColor={accentColor}
+                            setAccentColor={setAccentColor}
+                            goalName={goalName}
+                            setGoalName={setGoalName}
+                            goalInput={goalInput}
+                            setGoalInput={setGoalInput}
+                        />
                     );
                 }}
             />

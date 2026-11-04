@@ -2,7 +2,6 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
-import Animated, { FadeInDown } from 'react-native-reanimated';
 import { FontFamily, FontSize } from '../../constants/typography';
 import { BorderRadius } from '../../constants/theme';
 import type { SavingGoal } from '../../types/saving';
@@ -20,10 +19,11 @@ interface SavingGoalCardProps {
     goal: SavingGoal;
     onPress?: () => void;
     onAddSaving?: () => void;
-    animationDelay?: number;
 }
 
-export function SavingGoalCard({ goal, onPress, onAddSaving, animationDelay = 0 }: SavingGoalCardProps) {
+// Kartu atom: tanpa animasi masuk sendiri. Urutan masuk ditentukan pembungkus
+// <Reveal> dari layar pemanggil (MOT-3) — indeks stagger dipilih di list.
+export function SavingGoalCard({ goal, onPress, onAddSaving }: SavingGoalCardProps) {
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
     const wallets = useWalletStore((state) => state.wallets);
@@ -42,7 +42,7 @@ export function SavingGoalCard({ goal, onPress, onAddSaving, animationDelay = 0 
             : 'bulan';
 
     return (
-        <Animated.View entering={FadeInDown.delay(animationDelay).springify()}>
+        <View>
             <TouchableOpacity
                 style={[styles.card, styles.shadowSm]}
                 onPress={onPress}
@@ -117,7 +117,6 @@ export function SavingGoalCard({ goal, onPress, onAddSaving, animationDelay = 0 
                         progress={progress}
                         color={goal.color}
                         height={8}
-                        animationDelay={animationDelay}
                         accessibilityLabel={`Progress ${goal.name} ${progress.toFixed(0)} persen`}
                     />
                     <View style={styles.amountRow}>
@@ -147,7 +146,7 @@ export function SavingGoalCard({ goal, onPress, onAddSaving, animationDelay = 0 
                     </TouchableOpacity>
                 )}
             </TouchableOpacity>
-        </Animated.View>
+        </View>
     );
 }
 

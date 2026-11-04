@@ -63,6 +63,9 @@ export const Motion = {
         fast: 160,
         normal: 240,
         slow: 360,
+        // Varian reduced-motion (PRD-v3 §6.1 MOT-2): fade ≤ 120 ms yang
+        // menggantikan seluruh gerak saat "Kurangi gerakan" aktif.
+        reduce: 120,
     },
     spring: {
         soft: { damping: 18, stiffness: 180 },

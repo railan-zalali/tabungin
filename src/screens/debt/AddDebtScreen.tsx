@@ -4,7 +4,6 @@ import { ScrollView, StyleSheet, Text, TouchableOpacity, View, Platform } from '
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import DateTimePicker from '@react-native-community/datetimepicker';
-import Animated, { FadeInDown } from 'react-native-reanimated';
 
 import { BorderRadius } from '../../constants/theme';
 import { FontFamily, FontSize } from '../../constants/typography';
@@ -20,6 +19,7 @@ import { getDebtTypeLabel } from '../../utils/debtUtils';
 import { cancelDebtReminder, scheduleDebtReminder } from '../../utils/notificationService';
 import { AppScreenHeader } from '../../components/common/AppScreenHeader';
 import { Input } from '../../components/common/Input';
+import { Reveal } from '../../components/common/Reveal';
 import { ScreenShell } from '../../components/common/ScreenShell';
 import { SectionHeader } from '../../components/common/SectionHeader';
 import { SegmentedControl } from '../../components/common/SegmentedControl';
@@ -161,7 +161,8 @@ export function AddDebtScreen() {
                 contentContainerStyle={[styles.content, { paddingBottom: contentBottomSpacing + 96 }]}
                 keyboardShouldPersistTaps="handled"
             >
-                <Animated.View entering={FadeInDown.delay(60).springify()} style={styles.block}>
+                {/* MOT-3: empat blok form masuk bertingkat lewat <Reveal>. */}
+                <Reveal index={0} style={styles.block}>
                     <SectionHeader title="Jenis" subtitle="Arah uang: keluar sebagai utang, masuk sebagai piutang." />
                     <SegmentedControl
                         value={debtType}
@@ -171,9 +172,9 @@ export function AddDebtScreen() {
                             { id: 'receivable', label: 'Piutang', icon: 'arrow-down-bold-outline' },
                         ]}
                     />
-                </Animated.View>
+                </Reveal>
 
-                <Animated.View entering={FadeInDown.delay(120).springify()} style={styles.block}>
+                <Reveal index={1} style={styles.block}>
                     <SectionHeader title="Pihak & Nominal" />
                     <Input
                         label="Nama pihak"
@@ -221,9 +222,9 @@ export function AddDebtScreen() {
                         onChangeText={setNote}
                         leftIcon="note-text-outline"
                     />
-                </Animated.View>
+                </Reveal>
 
-                <Animated.View entering={FadeInDown.delay(180).springify()} style={styles.block}>
+                <Reveal index={2} style={styles.block}>
                     <SectionHeader
                         title="Jatuh tempo"
                         subtitle="Dipakai untuk mengingatkan sebelum tanggalnya lewat."
@@ -267,9 +268,9 @@ export function AddDebtScreen() {
                             }}
                         />
                     ) : null}
-                </Animated.View>
+                </Reveal>
 
-                <Animated.View entering={FadeInDown.delay(240).springify()} style={styles.block}>
+                <Reveal index={3} style={styles.block}>
                     <SectionHeader
                         title="Sumber dana"
                         subtitle="Pembayaran nanti dicatat ke dompet yang kamu pilih di sini."
@@ -290,7 +291,7 @@ export function AddDebtScreen() {
                                 : 'Piutang ini tetap berada di ruang personal aktif, dan penerimaannya menyesuaikan dompet yang kamu pilih.'
                         }
                     />
-                </Animated.View>
+                </Reveal>
             </ScrollView>
 
             <View style={styles.footer}>

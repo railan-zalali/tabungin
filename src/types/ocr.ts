@@ -10,20 +10,22 @@ export type TransactionSource = 'manual' | 'ocr' | 'recurring' | 'import';
 /** Hasil mentah dari engine OCR (sebelum parsing field). */
 export interface OcrResult {
     rawText: string;
-    /** Rata-rata confidence token Tesseract, 0–100. */
+    /** Rata-rata confidence hasil OCR, 0–100. */
     confidence: number;
     processingTimeMs: number;
     wordCount: number;
-    /** Nama engine yang benar-benar dipakai (mis. `tesseract-native`). */
+    /** Nama engine yang benar-benar dipakai (mis. `mlkit-text-recognition`). */
     engine: OcrEngineName;
 }
 
-export type OcrEngineName = 'tesseract-native' | 'unavailable';
+export type OcrEngineName = 'mlkit-text-recognition' | 'unavailable';
 
 /** Field transaksi yang berhasil diekstrak dari teks struk. */
 export interface OcrExtractedData {
     amount: number | null;
     amountConfidence: number;
+    /** OCR-3: hingga 3 kandidat nominal dari struk untuk chips di review. */
+    amountCandidates?: number[];
     date: number | null;
     dateConfidence: number;
     merchant: string | null;
@@ -80,6 +82,17 @@ export interface OcrPrefill {
 }
 
 export type ConfidenceTier = 'high' | 'medium' | 'low';
+
+/**
+ * OCR-5: jenis kesalahan scan — menentukan judul/ikon/aksi di layar, bukan
+ * pesan generik tunggal.
+ */
+export type OcrErrorKind =
+    | 'permission'  // izin kamera/galeri ditolak
+    | 'quality'     // gambar buram/gelap, tidak ada teks
+    | 'timeout'     // analisis terlalu lama
+    | 'engine'      // mesin OCR tidak tersedia di build
+    | 'generic';
 
 /**
  * Tingkat keyakinan untuk badge:

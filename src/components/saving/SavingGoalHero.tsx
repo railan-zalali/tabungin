@@ -4,7 +4,6 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import Animated, { FadeInDown } from 'react-native-reanimated';
 import { FontFamily, FontSize } from '../../constants/typography';
 import { useTheme } from '../../store/useThemeStore';
 import { ProgressBar } from './ProgressBar';
@@ -19,9 +18,10 @@ interface SavingGoalHeroProps {
     wallet?: Wallet | null;
     meta: SavingGoalComputedMeta;
     memberCount: number;
-    animationDelay?: number;
 }
 
+// Hero atom: tanpa animasi masuk sendiri — layar detail membungkusnya dengan
+// <Reveal index={0}> (MOT-3).
 export function SavingGoalHero({
     goal,
     progress,
@@ -29,13 +29,12 @@ export function SavingGoalHero({
     wallet,
     meta,
     memberCount,
-    animationDelay = 70,
 }: SavingGoalHeroProps) {
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
 
     return (
-        <Animated.View entering={FadeInDown.delay(animationDelay).springify()}>
+        <View>
             <LinearGradient
                 colors={[goal.color, `${goal.color}CC`, goal.color]}
                 start={{ x: 0, y: 0 }}
@@ -75,7 +74,6 @@ export function SavingGoalHero({
                     progress={progress}
                     color={colors.textInverse}
                     height={12}
-                    animationDelay={200}
                     style={{ width: '82%' }}
                 />
                 <Text style={styles.heroDescription}>{meta.scopeDescription}</Text>
@@ -86,7 +84,7 @@ export function SavingGoalHero({
                     </View>
                 ) : null}
             </LinearGradient>
-        </Animated.View>
+        </View>
     );
 }
 

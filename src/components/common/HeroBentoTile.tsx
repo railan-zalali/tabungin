@@ -28,6 +28,11 @@ interface HeroBentoTileProps {
     contextLabel?: string;
     /** Aksi ketika hero ditekan (mis. buka laporan). */
     onPress?: () => void;
+    /**
+     * HOME-4: aksi saat pengguna belum punya dompet — ubin berubah dari
+     * "angka nol dingin" menjadi ajakan satu aksi.
+     */
+    onPressEmptyWallet?: () => void;
     /** Lebar ubin dalam grid bento; default span 2 (penuh). */
     width?: BentoTileWidth;
 }
@@ -42,9 +47,12 @@ export function HeroBentoTile({
     wallets,
     contextLabel,
     onPress,
+    onPressEmptyWallet,
     width = 'full',
 }: HeroBentoTileProps) {
     const { colors, gradients, motion, textScale } = useTheme();
+    // HOME-4: state kosong — tanpa dompet berarti pengguna baru sekali.
+    const isEmpty = wallets.length === 0;
 
     // Strip komposisi: panjang setiap segmen = proporsi saldo.
     const totalPositive = useMemo(
@@ -64,9 +72,13 @@ export function HeroBentoTile({
         <BentoTile
             width={width}
             variant="gradient"
-            onPress={onPress}
-            accessibilityLabel={`Saldo total ${formatCurrency(balance)}, ${deltaLabel}`}
-            accessibilityHint="Ketuk untuk membuka laporan"
+            onPress={isEmpty && onPressEmptyWallet ? onPressEmptyWallet : onPress}
+            accessibilityLabel={
+                isEmpty
+                    ? 'Saldo belum ada, ketuk untuk menambahkan dompet pertama'
+                    : `Saldo total ${formatCurrency(balance)}, ${deltaLabel}`
+            }
+            accessibilityHint={isEmpty ? 'Buka daftar dompet' : 'Ketuk untuk membuka laporan'}
             style={styles.tile}
         >
             <LinearGradient
@@ -86,46 +98,59 @@ export function HeroBentoTile({
                 </View>
             </View>
 
-            {contextLabel ? (
-                <Text style={[styles.contextLabel, { color: colors.onHeroMuted }]} numberOfLines={1}>
-                    {contextLabel}
-                </Text>
-            ) : null}
-
-            <AnimatedCurrency
-                value={balance}
-                duration={motion.duration.slow * 1.6}
-                style={[
-                    styles.balance,
-                    { fontSize: 34 * textScale, color: colors.textInverse, fontFamily: FontFamily.heading },
-                ]}
-                accessibilityLabel={`Saldo total ${formatCurrency(balance)} rupiah`}
-            />
-
-            <Text style={[styles.delta, { color: accent }]} numberOfLines={1}>
-                {deltaLabel}
-            </Text>
-
-            {wallets.length > 0 ? (
-                <View style={[styles.strip, { backgroundColor: stripBaseBg }]} accessibilityLabel="Komposisi saldo per dompet">
-                    {wallets.slice(0, 5).map((wallet) => {
-                        const ratio = totalPositive > 0 ? Math.max(0, (wallet.balance ?? 0)) / totalPositive : 0;
-                        return (
-                            <View
-                                key={wallet.id}
-                                style={[
-                                    styles.stripSegment,
-                                    {
-                                        flex: ratio || 0.0001,
-                                        backgroundColor: stripActiveBg,
-                                        opacity: 0.4 + ratio * 0.6,
-                                    },
-                                ]}
-                            />
-                        );
-                    })}
+            {isEmpty ? (
+                // HOME-4: ajakan satu aksi — bukan angka nol dingin.
+                <View style={styles.emptyWrap}>
+                    <MaterialCommunityIcons name="wallet-plus-outline" size={26} color={colors.onHeroMuted} />
+                    <Text style={[styles.emptyTitle, { color: colors.textInverse }]}>
+                        Mulai menabung bersama
+                    </Text>
+                    <Text style={[styles.emptyHint, { color: colors.onHeroMuted }]}>
+                        Tambahkan dompet pertama untuk menghitung saldo otomatis. Ketuk untuk mulai.
+                    </Text>
                 </View>
-            ) : null}
+            ) : (
+                <>
+                    {contextLabel ? (
+                        <Text style={[styles.contextLabel, { color: colors.onHeroMuted }]} numberOfLines={1}>
+                            {contextLabel}
+                        </Text>
+                    ) : null}
+
+                    <AnimatedCurrency
+                        value={balance}
+                        duration={motion.duration.slow * 1.6}
+                        style={[
+                            styles.balance,
+                            { fontSize: 34 * textScale, color: colors.textInverse, fontFamily: FontFamily.heading },
+                        ]}
+                        accessibilityLabel={`Saldo total ${formatCurrency(balance)} rupiah`}
+                    />
+
+                    <Text style={[styles.delta, { color: accent }]} numberOfLines={1}>
+                        {deltaLabel}
+                    </Text>
+
+                    <View style={[styles.strip, { backgroundColor: stripBaseBg }]} accessibilityLabel="Komposisi saldo per dompet">
+                        {wallets.slice(0, 5).map((wallet) => {
+                            const ratio = totalPositive > 0 ? Math.max(0, (wallet.balance ?? 0)) / totalPositive : 0;
+                            return (
+                                <View
+                                    key={wallet.id}
+                                    style={[
+                                        styles.stripSegment,
+                                        {
+                                            flex: ratio || 0.0001,
+                                            backgroundColor: stripActiveBg,
+                                            opacity: 0.4 + ratio * 0.6,
+                                        },
+                                    ]}
+                                />
+                            );
+                        })}
+                    </View>
+                </>
+            )}
 
             <View style={styles.footer}>
                 <MaterialCommunityIcons
@@ -171,6 +196,19 @@ const styles = StyleSheet.create({
     balance: {
         marginTop: Spacing.sm,
         fontVariant: ['tabular-nums'],
+    },
+    emptyWrap: {
+        marginTop: Spacing.md,
+        gap: 4,
+    },
+    emptyTitle: {
+        fontFamily: FontFamily.heading,
+        fontSize: FontSize.body,
+        marginTop: 4,
+    },
+    emptyHint: {
+        fontFamily: FontFamily.body,
+        fontSize: FontSize.caption,
     },
     delta: {
         marginTop: 4,

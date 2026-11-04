@@ -1,186 +1,570 @@
-// Panel konfirmasi hasil OCR (PRD §4.3).
+// Panel review hasil OCR — PRD-v3 OCR-2 (review inline) & OCR-3 (kandidat).
 //
-// Bukan form duplikat: nilai hanya ditampilkan untuk dicek, lalu diteruskan
-// ke AddTransaction yang sudah punya semua input editable + validasi.
-import React from "react";
-import { StyleSheet, Text, View } from "react-native";
-import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { BorderRadius } from "../../constants/theme";
-import { FontFamily, FontSize, Typography } from "../../constants/typography";
-import { useTheme } from "../../store/useThemeStore";
-import { useCategoryStore } from "../../store/useCategoryStore";
-import type { OcrExtractedData } from "../../types/ocr";
-import { formatRupiah } from "../../utils/currency";
-import { formatDateLong } from "../../utils/date";
-import { resolveCategoryByKey } from "../../utils/categoryResolver";
-import { Button } from "../common/Button";
-import { ConfidenceBadge } from "./ConfidenceBadge";
-import { ExtractedFieldRow } from "./ExtractedFieldRow";
-import { ReceiptPreview } from "./ReceiptPreview";
+// PRD-v3 menegaskan ini bukan form duplikat, tetapi "review": nilai hasil
+// ekstraksi ditampilkan sebagai baris yang bisa langsung diedit inline tanpa
+// pindah layar. Aksi utama "Simpan transaksi" menyimpan langsung ke form:
+// transaksi langsung dibuat. Tombol sekunder "Lanjutan" membuka
+// AddTransaction dengan prefill — hanya bila pengguna butuh catatan tambahan,
+// transaksi berulang, atau dompet spesifik.
+//
+// OCR-3: kandidat nominal lewat chips (hanya bila parser mengembalikannya —
+// `amountCandidates`); bila kosong, tampilan cukup minta isi manual.
+import React, { useMemo, useRef, useState } from 'react';
+import {
+    Pressable,
+    StyleSheet,
+    Text,
+    TextInput,
+    View,
+} from 'react-native';
+import DateTimePicker from '@react-native-community/datetimepicker';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { BorderRadius, Spacing } from '../../constants/theme';
+import { FontFamily, FontSize, Typography } from '../../constants/typography';
+import { useTheme } from '../../store/useThemeStore';
+import { useCategoryStore } from '../../store/useCategoryStore';
+import type { OcrExtractedData } from '../../types/ocr';
+import { formatRupiah, formatInputRupiah, parseRupiah } from '../../utils/currency';
+import { formatDateLong } from '../../utils/date';
+import { resolveCategoryByKey } from '../../utils/categoryResolver';
+import { Button } from '../common/Button';
+import { Reveal } from '../common/Reveal';
+import { ConfidenceBadge } from './ConfidenceBadge';
+import { ExtractedFieldRow } from './ExtractedFieldRow';
+import { ReceiptPreview } from './ReceiptPreview';
+import { CategoryPicker } from '../transaction/CategoryPicker';
+
+/** Nilai hasil koreksi inline yang dikirim ke pemanggil (layar store). */
+export interface OcrPrefillDraft {
+    amount: number | null;
+    date: number | null;
+    merchant: string | null;
+    category: string | null;
+}
 
 interface OcrConfirmationFormProps {
     extracted: OcrExtractedData;
     imageUri: string | null;
-    onUse: () => void;
+    /** true saat transaksi sedang disimpan langsung (tombol disabled). */
+    saving?: boolean;
+    /** OCR-2 Aksi utama: "Simpan transaksi" — simpan langsung dari review. */
+    onSave: (draft: OcrPrefillDraft) => void;
+    /** OCR-2 Lanjutan: kirim draft ke AddTransaction sebagai prefill. */
+    onUse: (draft: OcrPrefillDraft) => void;
     onRetake: () => void;
     onManual: () => void;
-    saving?: boolean;
 }
+
+type EditorField = 'amount' | 'date' | 'merchant' | 'category' | null;
 
 export function OcrConfirmationForm({
     extracted,
     imageUri,
+    saving = false,
+    onSave,
     onUse,
     onRetake,
     onManual,
-    saving = false,
 }: OcrConfirmationFormProps) {
     const { colors } = useTheme();
+    const { categories: storedCategories } = useCategoryStore();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
-    const categories = useCategoryStore((state) => state.categories);
-    const category = extracted.suggestedCategory
-        ? resolveCategoryByKey(extracted.suggestedCategory, categories)
-        : null;
 
-    const amountText = extracted.amount !== null ? formatRupiah(extracted.amount) : null;
-    const dateText = extracted.date !== null ? formatDateLong(extracted.date) : null;
-    const merchantText = extracted.merchant?.trim() || null;
-    const categoryText = category?.name ?? extracted.suggestedCategory ?? null;
+    // Nilai awal draft: hasil ekstraksi apa adanya (field confidence rendah
+    // tetap tampil dengan badge). Koreksi via editor inline di bawah.
+    const [draft, setDraft] = useState<OcrPrefillDraft>(() => ({
+        amount: extracted.amount,
+        date: extracted.date,
+        merchant: extracted.merchant,
+        category: extracted.suggestedCategory,
+    }));
+    const [editor, setEditor] = useState<EditorField>(
+        // OCR-5 no-total: kalau TOTAL tidak terdeteksi, editor nominal
+        // langsung terbuka supaya pengguna bisa mengisi manual.
+        extracted.amount === null ? 'amount' : null,
+    );
+    const [amountInput, setAmountInput] = useState(() =>
+        extracted.amount !== null ? formatInputRupiah(String(extracted.amount)) : '',
+    );
+    const [showDatePicker, setShowDatePicker] = useState(false);
+    const [amountTouched, setAmountTouched] = useState(false);
+    const amountInputRef = useRef<TextInput>(null);
+
+    const resolvedCategory = useMemo(() => {
+        if (!draft.category) return null;
+        return resolveCategoryByKey(draft.category, storedCategories);
+    }, [draft.category, storedCategories]);
+
+    // OCR-3: chips kandidat nominal tampil bila parser mengembalikannya dan
+    // nilainya belum dikonfirmasi user (belum diselesaikan/koreksi) atau
+    // nominal rendah keyakinannya atau null.
+    const candidateChips = useMemo(() => {
+        const candidates = extracted.amountCandidates ?? [];
+        if (candidates.length === 0) return [];
+        const needsHelp =
+            draft.amount === null ||
+            extracted.amountConfidence < 70 ||
+            editor === 'amount';
+        if (!needsHelp) return [];
+        return candidates;
+    }, [draft.amount, editor, extracted.amountCandidates, extracted.amountConfidence]);
+
+    const parsedAmount = parseRupiah(amountInput);
+    /** OCR-5 / no-total: nominal belum ada dan belum diisi manual. */
+    const amountMissing = parsedAmount <= 0;
+
+    const handleSave = () => {
+        if (amountMissing) {
+            setAmountTouched(true);
+            setEditor('amount');
+            amountInputRef.current?.focus();
+            return;
+        }
+        onSave({
+            amount: parsedAmount,
+            date: draft.date,
+            merchant: draft.merchant,
+            category: draft.category,
+        });
+    };
+
+    const handleUseAdvanced = () => {
+        if (amountMissing && draft.amount === null) {
+            // Tanpa nominal sama sekali, Lanjutan tetap boleh (form penuh
+            // memakai field nominal sendiri).
+            onUse({
+                amount: null,
+                date: draft.date,
+                merchant: draft.merchant,
+                category: draft.category,
+            });
+            return;
+        }
+        onUse({
+            amount: amountMissing ? draft.amount : parsedAmount,
+            date: draft.date,
+            merchant: draft.merchant,
+            category: draft.category,
+        });
+    };
+
+    const isEditing = (field: Exclude<EditorField, null>) => editor === field;
+    const toggleEditor = (field: Exclude<EditorField, null>) =>
+        setEditor((current) => (current === field ? null : field));
 
     return (
-        <View style={styles.wrapper}>
-            <ReceiptPreview imageUri={imageUri} onRetake={onRetake} />
+        <View>
+            <ReceiptPreview imageUri={imageUri} />
 
-            <View style={styles.summary}>
-                <View style={styles.summaryCopy}>
-                    <Text style={styles.eyebrow}>Hasil scan</Text>
-                    <Text style={styles.title}>
-                        {merchantText ?? "Struk berhasil dibaca"}
-                    </Text>
-                    <Text style={styles.subtitle}>
-                        Periksa field di bawah. Semua nilai masih bisa diubah di form transaksi.
-                    </Text>
+            <Reveal index={1} preset="sheet">
+                <View style={styles.formBody}>
+                    <Text style={styles.bodyTitle}>Cek & cukup ketuk yang perlu diubah</Text>
+
+                    <View style={styles.fieldGroup}>
+                        {/* ── Nominal ─────────────────────────────────── */}
+                        <Pressable
+                            onPress={() => toggleEditor('amount')}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Nominal ${draft.amount ? formatRupiah(draft.amount) : 'belum terdeteksi'}`}
+                            accessibilityHint="Ketuk untuk mengedit nominal"
+                            testID="ocr-row-amount"
+                        >
+                            <ExtractedFieldRow
+                                icon="cash-check"
+                                label="Nominal"
+                                value={draft.amount !== null ? formatRupiah(draft.amount) : null}
+                                confidence={extracted.amountConfidence}
+                                hint={
+                                    draft.amount === null
+                                        ? 'TOTAL tidak terdeteksi dari struk'
+                                        : 'Terdeteksi dari baris TOTAL'
+                                }
+                            />
+                        </Pressable>
+
+                        {candidateChips.length > 0 && !isEditing('amount') ? (
+                            <View style={styles.chipsRow}>
+                                <Text style={styles.chipsLabel}>Cek ini:</Text>
+                                {candidateChips.map((candidate) => (
+                                    <Pressable
+                                        key={candidate}
+                                        onPress={() => {
+                                            setDraft({ ...draft, amount: candidate });
+                                            setAmountInput(formatInputRupiah(String(candidate)));
+                                            setEditor(null);
+                                        }}
+                                        accessibilityRole="button"
+                                        accessibilityLabel={`Pakai kandidat ${formatRupiah(candidate)}`}
+                                        style={styles.chip}
+                                    >
+                                        <Text style={styles.chipText}>{formatRupiah(candidate)}</Text>
+                                    </Pressable>
+                                ))}
+                            </View>
+                        ) : null}
+
+                        {isEditing('amount') ? (
+                            <Reveal index={0} preset="fade">
+                                <View style={styles.editorBox} testID="ocr-editor-amount">
+                                    <Text style={styles.editorLabel}>Ubah nominal</Text>
+                                    <TextInput
+                                        ref={amountInputRef}
+                                        style={[
+                                            styles.input,
+                                            { color: colors.textPrimary },
+                                            amountMissing && amountTouched ? styles.inputError : null,
+                                        ]}
+                                        value={amountInput}
+                                        onChangeText={(text) => {
+                                            setAmountInput(formatInputRupiah(text));
+                                            if (parseRupiah(text) > 0) setAmountTouched(false);
+                                        }}
+                                        keyboardType="numeric"
+                                        placeholder="mis. 45.000"
+                                        placeholderTextColor={colors.textTertiary}
+                                        accessibilityLabel="Input nominal transaksi"
+                                        testID="ocr-amount-input"
+                                    />
+                                    {amountMissing && amountTouched ? (
+                                        <Text style={styles.errorText}>
+                                            Nominal belum diisi — wajib sebelum menyimpan.
+                                        </Text>
+                                    ) : null}
+                                    <View style={styles.editorActions}>
+                                        {candidateChips.map((candidate) => (
+                                            <Pressable
+                                                key={candidate}
+                                                onPress={() => {
+                                                    setDraft({ ...draft, amount: candidate });
+                                                    setAmountInput(formatInputRupiah(String(candidate)));
+                                                }}
+                                                accessibilityRole="button"
+                                                style={styles.chip}
+                                            >
+                                                <Text style={styles.chipText}>
+                                                    {formatRupiah(candidate)}
+                                                </Text>
+                                            </Pressable>
+                                        ))}
+                                    </View>
+                                    <Pressable
+                                        onPress={() => {
+                                            setDraft({
+                                                ...draft,
+                                                amount: parsedAmount > 0 ? parsedAmount : null,
+                                            });
+                                            setEditor(null);
+                                        }}
+                                        accessibilityRole="button"
+                                        accessibilityLabel="Selesai ubah nominal"
+                                        style={styles.doneLink}
+                                    >
+                                        <Text style={styles.doneText}>Selesai</Text>
+                                    </Pressable>
+                                </View>
+                            </Reveal>
+                        ) : null}
+
+                        {/* ── Tanggal ────────────────────────────────── */}
+                        <Pressable
+                            onPress={() => toggleEditor('date')}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Tanggal ${draft.date ? formatDateLong(draft.date) : 'perlu diisi'}`}
+                            accessibilityHint="Ketuk untuk mengubah tanggal transaksi"
+                            testID="ocr-row-date"
+                        >
+                            <ExtractedFieldRow
+                                icon="calendar-check"
+                                label="Tanggal"
+                                value={draft.date !== null ? formatDateLong(draft.date) : null}
+                                confidence={extracted.dateConfidence}
+                                hint="Tanggal tercetak pada struk"
+                            />
+                        </Pressable>
+
+                        {isEditing('date') ? (
+                            <View style={styles.editorBox} testID="ocr-editor-date">
+                                <Text style={styles.editorLabel}>Ubah tanggal</Text>
+                                {showDatePicker ? (
+                                    <DateTimePicker
+                                        value={draft.date !== null ? new Date(draft.date) : new Date()}
+                                        mode="date"
+                                        display="default"
+                                        onChange={(event, selected) => {
+                                            setShowDatePicker(false);
+                                            if (selected) {
+                                                setDraft({ ...draft, date: selected.getTime() });
+                                            }
+                                        }}
+                                        testID="ocr-date-picker"
+                                    />
+                                ) : null}
+                                <Pressable
+                                    onPress={() => setShowDatePicker(true)}
+                                    accessibilityRole="button"
+                                    accessibilityLabel="Buka pilih tanggal"
+                                    style={styles.doneLink}
+                                >
+                                    <Text style={styles.doneText}>Pilih tanggal →</Text>
+                                </Pressable>
+                            </View>
+                        ) : null}
+
+                        {/* ── Merchant / catatan ────────────────────── */}
+                        <Pressable
+                            onPress={() => toggleEditor('merchant')}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Nama tempat ${draft.merchant ?? 'belum terdeteksi'}`}
+                            accessibilityHint="Ketuk untuk mengedit nama merchant"
+                            testID="ocr-row-merchant"
+                        >
+                            <ExtractedFieldRow
+                                icon="store-outline"
+                                label="Nama tempat"
+                                value={draft.merchant}
+                                confidence={extracted.merchantConfidence}
+                                hint={
+                                    draft.merchant
+                                        ? 'Nama merchant terdeteksi dari struk'
+                                        : 'Nama tempat tidak ditemukan di struk'
+                                }
+                            />
+                        </Pressable>
+
+                        {isEditing('merchant') ? (
+                            <View style={styles.editorBox} testID="ocr-editor-merchant">
+                                <Text style={styles.editorLabel}>Ubah nama tempat</Text>
+                                <TextInput
+                                    style={[styles.input, { color: colors.textPrimary }]}
+                                    value={draft.merchant ?? ''}
+                                    onChangeText={(text) =>
+                                        setDraft({ ...draft, merchant: text })
+                                    }
+                                    placeholder="mis. Coffee Corner"
+                                    placeholderTextColor={colors.textTertiary}
+                                    accessibilityLabel="Input nama tempat"
+                                    testID="ocr-merchant-input"
+                                />
+                                <Pressable
+                                    onPress={() => setEditor(null)}
+                                    accessibilityRole="button"
+                                    style={styles.doneLink}
+                                >
+                                    <Text style={styles.doneText}>Selesai</Text>
+                                </Pressable>
+                            </View>
+                        ) : null}
+
+                        {/* ── Kategori ──────────────────────────────── */}
+                        <Pressable
+                            onPress={() => toggleEditor('category')}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Kategori ${resolvedCategory?.name ?? 'belum dipilih'}`}
+                            accessibilityHint="Ketuk untuk memilih kategori"
+                            testID="ocr-row-category"
+                        >
+                            <ExtractedFieldRow
+                                icon="folder-open-outline"
+                                label="Kategori"
+                                value={
+                                    draft.category
+                                        ? (resolvedCategory?.name ?? draft.category)
+                                        : null
+                                }
+                                confidence={extracted.categoryConfidence}
+                                hint={
+                                    draft.category
+                                        ? `Dipakai karena ${draft.merchant ?? 'isi struk'} cocok`
+                                        : 'Pilih dari daftar siapa tahu lebih cocok'
+                                }
+                            />
+                        </Pressable>
+
+                        {isEditing('category') ? (
+                            <View style={[styles.editorBox, styles.editorBoxWide]} testID="ocr-editor-category">
+                                <Text style={styles.editorLabel}>Pilih kategori</Text>
+                                <CategoryPicker
+                                    type="expense"
+                                    selectedCategory={draft.category ?? ''}
+                                    onSelect={(categoryId) => {
+                                        setDraft({ ...draft, category: categoryId });
+                                    }}
+                                />
+                                <Pressable
+                                    onPress={() => setEditor(null)}
+                                    accessibilityRole="button"
+                                    style={styles.doneLink}
+                                >
+                                    <Text style={styles.doneText}>Selesai</Text>
+                                </Pressable>
+                            </View>
+                        ) : null}
+                    </View>
+
+                    <View style={styles.actions}>
+                        <Button
+                            label="Simpan transaksi"
+                            onPress={handleSave}
+                            disabled={saving}
+                            loading={saving}
+                            fullWidth
+                            icon={
+                                <MaterialCommunityIcons
+                                    name="check-circle-outline"
+                                    size={18}
+                                    color={colors.textInverse}
+                                />
+                            }
+                        />
+                        <View style={styles.secondaryRow}>
+                            <Pressable
+                                onPress={onRetake}
+                                accessibilityRole="button"
+                                style={styles.linkBtn}
+                            >
+                                <Text style={styles.secondaryLink}>Scan ulang</Text>
+                            </Pressable>
+                            <Pressable
+                                onPress={handleUseAdvanced}
+                                accessibilityRole="button"
+                                style={styles.linkBtn}
+                            >
+                                <Text style={[styles.secondaryLink, styles.linkAccent]}>
+                                    Lanjutan ›
+                                </Text>
+                            </Pressable>
+                        </View>
+                        <Pressable onPress={onManual}>
+                            <Text style={styles.discardLink}>Buang hasil & isi manual</Text>
+                        </Pressable>
+                    </View>
                 </View>
-                <ConfidenceBadge confidence={extracted.overallConfidence} label="Keyakinan" />
-            </View>
-
-            <View style={styles.fieldList}>
-                <ExtractedFieldRow
-                    icon="cash"
-                    label="Nominal"
-                    value={amountText}
-                    confidence={extracted.amountConfidence}
-                    hint={extracted.amount === null ? "Cari baris TOTAL di struk atau isi manual." : undefined}
-                />
-                <View style={styles.divider} />
-                <ExtractedFieldRow
-                    icon="calendar-outline"
-                    label="Tanggal"
-                    value={dateText}
-                    confidence={extracted.dateConfidence}
-                />
-                <View style={styles.divider} />
-                <ExtractedFieldRow
-                    icon="storefront-outline"
-                    label="Merchant"
-                    value={merchantText}
-                    confidence={extracted.merchantConfidence}
-                />
-                <View style={styles.divider} />
-                <ExtractedFieldRow
-                    icon="tag-outline"
-                    label="Kategori"
-                    value={categoryText}
-                    confidence={extracted.categoryConfidence}
-                />
-            </View>
-
-            <View style={styles.legend}>
-                <MaterialCommunityIcons name="information-outline" size={15} color={colors.textTertiary} />
-                <Text style={styles.legendText}>
-                    Hijau siap pakai, kuning perlu dicek, merah sebaiknya diisi manual.
-                </Text>
-            </View>
-
-            <Button
-                label="Gunakan hasil scan"
-                onPress={onUse}
-                loading={saving}
-                fullWidth
-                icon={<MaterialCommunityIcons name="arrow-right" size={18} color={colors.textInverse} />}
-                iconPosition="right"
-            />
-            <View style={styles.secondaryRow}>
-                <Button label="Scan ulang" variant="secondary" onPress={onRetake} style={styles.secondaryButton} />
-                <Button label="Isi manual" variant="ghost" onPress={onManual} style={styles.secondaryButton} />
-            </View>
+            </Reveal>
         </View>
     );
 }
 
-const getStyles = (colors: ReturnType<typeof useTheme>["colors"]) =>
+const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     StyleSheet.create({
-        wrapper: {
-            gap: 14,
+        formBody: {
+            gap: Spacing['2xl'],
+            marginTop: 12,
         },
-        summary: {
-            flexDirection: "row",
-            alignItems: "flex-start",
-            justifyContent: "space-between",
-            gap: 12,
-        },
-        summaryCopy: {
-            flex: 1,
-            gap: 3,
-        },
-        eyebrow: {
+        bodyTitle: {
             fontFamily: FontFamily.bodyBold,
-            fontSize: FontSize.label,
-            letterSpacing: 0.5,
-            textTransform: "uppercase",
-            color: colors.primary,
-        },
-        title: {
-            ...Typography.h3,
+            fontSize: FontSize.body,
             color: colors.textPrimary,
+            textAlign: 'center',
         },
-        subtitle: {
+        fieldGroup: {
+            gap: 8,
+            paddingHorizontal: 16,
+        },
+        chipsRow: {
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            gap: 8,
+            marginTop: 4,
+        },
+        chipsLabel: {
             fontFamily: FontFamily.body,
             fontSize: FontSize.caption,
-            lineHeight: 18,
-            color: colors.textSecondary,
-        },
-        fieldList: {
-            borderRadius: BorderRadius["3xl"],
-            borderWidth: 1,
-            borderColor: colors.border,
-            backgroundColor: colors.surface,
-            paddingHorizontal: 14,
-            paddingVertical: 2,
-        },
-        divider: {
-            height: 1,
-            backgroundColor: colors.divider,
-            marginLeft: 50,
-        },
-        legend: {
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 6,
-            paddingHorizontal: 2,
-        },
-        legendText: {
-            flex: 1,
-            fontFamily: FontFamily.body,
-            fontSize: FontSize.label,
-            lineHeight: 16,
             color: colors.textTertiary,
         },
-        secondaryRow: {
-            flexDirection: "row",
-            gap: 10,
+        chip: {
+            borderRadius: BorderRadius.full,
+            borderWidth: 1,
+            borderColor: colors.primary,
+            paddingHorizontal: Spacing.md,
+            paddingVertical: 6,
         },
-        secondaryButton: {
+        chipText: {
+            fontFamily: FontFamily.bodyBold,
+            fontSize: FontSize.caption,
+            color: colors.primary,
+        },
+        editorBox: {
+            gap: 8,
+            borderRadius: BorderRadius['3xl'],
+            borderWidth: 1,
+            borderColor: colors.glassOverlay,
+            padding: Spacing.lg,
+            marginTop: 4,
+            backgroundColor: colors.surfaceInset,
+        },
+        editorBoxWide: {
+            // Grid kategori butuh lebar penuh panel.
+            marginHorizontal: -Spacing.md,
+        },
+        editorLabel: {
+            fontFamily: FontFamily.bodyBold,
+            fontSize: FontSize.caption,
+            color: colors.textSecondary,
+            textTransform: 'uppercase',
+            letterSpacing: 0.5,
+        },
+        editorActions: {
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            gap: 8,
+        },
+        input: {
+            fontFamily: FontFamily.body,
+            fontSize: FontSize.body,
+            borderRadius: BorderRadius['2xl'],
+            borderWidth: 1,
+            borderColor: colors.border,
+            paddingHorizontal: Spacing.md,
+            paddingVertical: Spacing.sm,
+        },
+        inputError: {
+            borderColor: colors.danger,
+            borderWidth: 2,
+        },
+        errorText: {
+            fontFamily: FontFamily.body,
+            fontSize: FontSize.caption,
+            color: colors.danger,
+        },
+        doneLink: {
+            alignSelf: 'flex-end',
+            paddingVertical: 4,
+        },
+        doneText: {
+            fontFamily: FontFamily.bodyBold,
+            fontSize: FontSize.body,
+            color: colors.primary,
+        },
+        actions: {
+            gap: 10,
+            paddingHorizontal: 16,
+        },
+        secondaryRow: {
+            flexDirection: 'row',
+            justifyContent: 'space-around',
+            gap: 12,
+        },
+        linkBtn: {
             flex: 1,
+            minHeight: 48,
+            alignItems: 'center',
+            justifyContent: 'center',
+        },
+        secondaryLink: {
+            fontFamily: FontFamily.bodyBold,
+            fontSize: FontSize.body,
+            color: colors.textSecondary,
+        },
+        linkAccent: {
+            color: colors.primary,
+        },
+        discardLink: {
+            fontFamily: FontFamily.body,
+            fontSize: FontSize.caption,
+            color: colors.textTertiary,
+            textAlign: 'center',
         },
     });
+
+export default OcrConfirmationForm;

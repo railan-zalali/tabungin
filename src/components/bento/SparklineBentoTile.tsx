@@ -1,14 +1,16 @@
 // SparklineBentoTile — ubin arus kas (PRD §10.2 HOME-2).
 //
 // Menampilkan garis arus kas masuk/keluar untuk rentang 7H / 30H / 90H.
-// Indikator segmen aktif memakai `FadeIn` + spring supaya terasa "Flip"
-// (PRD §9.3 #5) tanpa mengorbankan performa.
+// Indikator segmen aktif memakai preset `fadeSwap` (MOT-2) supaya terasa
+// "Flip" (PRD §9.3 #5) dengan varian reduced-motion.
 import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { BentoTile, type BentoTileWidth } from '../common/BentoGrid';
 import { Sparkline } from '../charts/Sparkline';
+import { useReducedMotion } from '../../motion';
+import { fadeSwap, fadeSwapOut } from '../../motion/presets';
 import { BorderRadius, Spacing } from '../../constants/theme';
 import { FontFamily, FontSize } from '../../constants/typography';
 import { useTheme } from '../../store/useThemeStore';
@@ -90,6 +92,7 @@ export function SparklineBentoTile({
     const { colors } = useTheme();
     const { horizontalPadding } = useScreenLayout();
     const { width: windowWidth } = useWindowDimensions();
+    const reducedMotion = useReducedMotion();
 
     // Lebar sparkline mengikuti lebar ubin (span 2) dikurangi padding tile.
     const chartWidth = Math.max(120, windowWidth - horizontalPadding * 2 - Spacing.base * 2);
@@ -140,8 +143,8 @@ export function SparklineBentoTile({
                                 >
                                     {active ? (
                                         <Animated.View
-                                            entering={FadeIn.duration(140)}
-                                            exiting={FadeOut.duration(90)}
+                                            entering={fadeSwap({ reduced: reducedMotion })}
+                                            exiting={fadeSwapOut({ reduced: reducedMotion })}
                                             style={[styles.segmentActive, { backgroundColor: colors.primary }]}
                                         >
                                             <Text style={[styles.segmentTextActive, { color: colors.textInverse }]}>
