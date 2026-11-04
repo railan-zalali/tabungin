@@ -36,6 +36,9 @@ export function SegmentedControl<T extends string>({
                         key={option.id}
                         style={[styles.segment, scrollable && styles.segmentAuto, active && styles.segmentActive]}
                         onPress={() => onChange(option.id)}
+                        accessibilityRole="button"
+                        accessibilityLabel={option.label}
+                        accessibilityState={{ selected: active }}
                     >
                         <View style={styles.segmentInner}>
                             {option.icon ? (

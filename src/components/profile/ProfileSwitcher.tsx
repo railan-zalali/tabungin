@@ -77,10 +77,13 @@ export function ProfileSwitcher() {
 
     return (
         <>
-            <TouchableOpacity 
+            <TouchableOpacity
                 style={[styles.triggerBtn, { borderColor: activeProfile.color || colors.primary }]}
                 onPress={() => setVisible(true)}
                 activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel={`Ganti profil, profil aktif ${activeProfile.name}`}
+                accessibilityHint="Buka daftar profil"
             >
                 <View style={[styles.avatar, { backgroundColor: activeProfile.color || colors.primary }]}>
                 <MaterialCommunityIcons 
@@ -112,7 +115,12 @@ export function ProfileSwitcher() {
                             <>
                                 <View style={styles.modalHeader}>
                                     <Text style={styles.modalTitle}>Pilih Profil</Text>
-                                    <TouchableOpacity onPress={() => setVisible(false)}>
+                                    <TouchableOpacity
+                                        onPress={() => setVisible(false)}
+                                        accessibilityRole="button"
+                                        accessibilityLabel="Tutup pemilih profil"
+                                        hitSlop={12}
+                                    >
                                         <MaterialCommunityIcons name="close" size={24} color={colors.textSecondary} />
                                     </TouchableOpacity>
                                 </View>
@@ -168,7 +176,12 @@ export function ProfileSwitcher() {
                             // Add Profile Form
                             <>
                                 <View style={styles.modalHeader}>
-                                    <TouchableOpacity onPress={() => setIsAdding(false)}>
+                                    <TouchableOpacity
+                                        onPress={() => setIsAdding(false)}
+                                        accessibilityRole="button"
+                                        accessibilityLabel="Kembali ke daftar profil"
+                                        hitSlop={12}
+                                    >
                                         <MaterialCommunityIcons name="arrow-left" size={24} color={colors.textPrimary} />
                                     </TouchableOpacity>
                                     <Text style={styles.modalTitle}>Profil Baru</Text>
@@ -191,7 +204,7 @@ export function ProfileSwitcher() {
                                     <View style={styles.inputGroup}>
                                         <Text style={styles.label}>Ikon</Text>
                                         <View style={styles.iconRow}>
-                                            {PROFILE_ICONS.map(icon => (
+                                            {PROFILE_ICONS.map((icon, iconIndex) => (
                                                 <TouchableOpacity
                                                     key={icon}
                                                     style={[
@@ -199,6 +212,9 @@ export function ProfileSwitcher() {
                                                         newIcon === icon && { backgroundColor: colors.primaryLight, borderColor: colors.primary }
                                                     ]}
                                                     onPress={() => setNewIcon(icon)}
+                                                    accessibilityRole="button"
+                                                    accessibilityLabel={`Ikon profil ${iconIndex + 1}`}
+                                                    accessibilityState={{ selected: newIcon === icon }}
                                                 >
                                                     <MaterialCommunityIcons 
                                                         name={icon as any} 
@@ -213,11 +229,14 @@ export function ProfileSwitcher() {
                                     <View style={styles.inputGroup}>
                                         <Text style={styles.label}>Warna</Text>
                                         <View style={styles.colorRow}>
-                                            {ProfileColorChoices.map(color => (
+                                            {ProfileColorChoices.map((color, colorIndex) => (
                                                 <TouchableOpacity
                                                     key={color}
                                                     style={[styles.colorOption, { backgroundColor: color }]}
                                                     onPress={() => setNewColor(color)}
+                                                    accessibilityRole="button"
+                                                    accessibilityLabel={`Warna profil ${colorIndex + 1}`}
+                                                    accessibilityState={{ selected: newColor === color }}
                                                 >
                                                     {newColor === color && (
                                                         <MaterialCommunityIcons name="check" size={16} color={colors.textInverse} />

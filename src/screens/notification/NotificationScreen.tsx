@@ -81,7 +81,13 @@ function NotificationCard({
                 <Text style={styles.notificationBody} numberOfLines={2}>{item.body}</Text>
                 <Text style={styles.notificationTime}>{getTimeAgo(item.created_at)}</Text>
             </View>
-            <TouchableOpacity onPress={() => onDelete(item.id)} style={styles.deleteButton}>
+            <TouchableOpacity
+                onPress={() => onDelete(item.id)}
+                style={styles.deleteButton}
+                accessibilityRole="button"
+                accessibilityLabel={`Hapus notifikasi ${item.title}`}
+                hitSlop={10}
+            >
                 <MaterialCommunityIcons name="close" size={18} color={colors.textTertiary} />
             </TouchableOpacity>
         </TouchableOpacity>

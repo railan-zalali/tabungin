@@ -373,6 +373,9 @@ export function AddTransactionScreen() {
                                                     setCategoryError(null);
                                                     setAmountError(null);
                                                 }}
+                                                accessibilityRole="button"
+                                                accessibilityLabel={`Tipe ${option.label}`}
+                                                accessibilityState={{ selected: active }}
                                             >
                                                 <View style={[styles.typeIconWrap, !active ? { backgroundColor: optionBg } : null]}>
                                                     <MaterialCommunityIcons

@@ -40,7 +40,13 @@ export function InsightPanel({
             {badges ? <View style={styles.badges}>{badges}</View> : null}
 
             {actionLabel && onAction ? (
-                <TouchableOpacity style={styles.action} onPress={onAction}>
+                <TouchableOpacity
+                    style={styles.action}
+                    onPress={onAction}
+                    accessibilityRole="button"
+                    accessibilityLabel={actionLabel}
+                    accessibilityHint={`Aksi panel ${title}`}
+                >
                     <Text style={styles.actionText}>{actionLabel}</Text>
                     <MaterialCommunityIcons name="chevron-right" size={16} color={colors.primary} />
                 </TouchableOpacity>

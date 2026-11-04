@@ -59,7 +59,13 @@ function WalletCard({ item, activeProfileId, onEdit, onDelete }: {
                         <Text style={styles.walletType}>{item.type ? item.type.toUpperCase() : 'GENERAL'}</Text>
                     </View>
                     {!item.is_default ? (
-                        <TouchableOpacity onPress={() => onDelete(item)} style={styles.walletDelete}>
+                        <TouchableOpacity
+                            onPress={() => onDelete(item)}
+                            style={styles.walletDelete}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Hapus dompet ${item.name || 'tanpa nama'}`}
+                            hitSlop={10}
+                        >
                             <MaterialCommunityIcons name="trash-can-outline" size={20} color={colors.textSecondary} />
                         </TouchableOpacity>
                     ) : null}
@@ -142,10 +148,20 @@ export function WalletListScreen() {
                 onBackPress={() => navigation.goBack()}
                 rightSlot={
                     <View style={styles.headerActions}>
-                        <TouchableOpacity style={styles.headerIconButton} onPress={() => navigation.navigate('QRScanner')}>
+                        <TouchableOpacity
+                            style={styles.headerIconButton}
+                            onPress={() => navigation.navigate('QRScanner')}
+                            accessibilityRole="button"
+                            accessibilityLabel="Scan QR undangan dompet"
+                        >
                             <MaterialCommunityIcons name="qrcode-scan" size={22} color={colors.textPrimary} />
                         </TouchableOpacity>
-                        <TouchableOpacity style={[styles.headerIconButton, styles.headerPrimaryButton]} onPress={() => navigation.navigate('AddWallet')}>
+                        <TouchableOpacity
+                            style={[styles.headerIconButton, styles.headerPrimaryButton]}
+                            onPress={() => navigation.navigate('AddWallet')}
+                            accessibilityRole="button"
+                            accessibilityLabel="Tambah dompet"
+                        >
                             <MaterialCommunityIcons name="plus" size={22} color={colors.textInverse} />
                         </TouchableOpacity>
                     </View>

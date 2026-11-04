@@ -61,10 +61,20 @@ function CategoryRow({
                 <ContextBadge icon="shield-check-outline" label="Bawaan" tone="neutral" />
             ) : (
                 <View style={styles.categoryActions}>
-                    <TouchableOpacity onPress={() => onEdit(category)}>
+                    <TouchableOpacity
+                        onPress={() => onEdit(category)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Edit kategori ${category.name}`}
+                        hitSlop={12}
+                    >
                         <MaterialCommunityIcons name="pencil-outline" size={20} color={colors.info} />
                     </TouchableOpacity>
-                    <TouchableOpacity onPress={() => onDelete(category)}>
+                    <TouchableOpacity
+                        onPress={() => onDelete(category)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Hapus kategori ${category.name}`}
+                        hitSlop={12}
+                    >
                         <MaterialCommunityIcons name="trash-can-outline" size={20} color={colors.danger} />
                     </TouchableOpacity>
                 </View>
@@ -347,13 +357,16 @@ export function CategoryManagementScreen() {
                         <View style={styles.inputBlock}>
                             <Text style={styles.inputLabel}>Ikon</Text>
                             <View style={styles.optionGrid}>
-                                {DEFAULT_ICONS.map((icon) => {
+                                {DEFAULT_ICONS.map((icon, iconIndex) => {
                                     const active = formIcon === icon;
                                     return (
                                         <TouchableOpacity
                                             key={icon}
                                             style={[styles.optionTile, active ? { borderColor: formColor, backgroundColor: `${formColor}14` } : null]}
                                             onPress={() => setFormIcon(icon)}
+                                            accessibilityRole="button"
+                                            accessibilityLabel={`Ikon kategori ${iconIndex + 1}`}
+                                            accessibilityState={{ selected: active }}
                                         >
                                             <MaterialCommunityIcons
                                                 name={resolveMaterialIcon(icon) as any}
@@ -369,13 +382,16 @@ export function CategoryManagementScreen() {
                         <View style={styles.inputBlock}>
                             <Text style={styles.inputLabel}>Warna penanda</Text>
                             <View style={styles.colorRow}>
-                                {CategoryColorChoices.map((color) => {
+                                {CategoryColorChoices.map((color, colorIndex) => {
                                     const active = formColor === color;
                                     return (
                                         <TouchableOpacity
                                             key={color}
                                             style={[styles.colorTile, { backgroundColor: color }, active ? styles.colorTileActive : null]}
                                             onPress={() => setFormColor(color)}
+                                            accessibilityRole="button"
+                                            accessibilityLabel={`Warna penanda ${colorIndex + 1}`}
+                                            accessibilityState={{ selected: active }}
                                         >
                                             {active ? <MaterialCommunityIcons name="check" size={16} color={colors.textInverse} /> : null}
                                         </TouchableOpacity>

@@ -50,7 +50,13 @@ export class AppErrorBoundary extends Component<Props, State> {
                             <Text style={styles.errorText}>{this.state.error.message}</Text>
                         </View>
                     ) : null}
-                    <TouchableOpacity style={styles.button} onPress={this.handleReload}>
+                    <TouchableOpacity
+                        style={styles.button}
+                        onPress={this.handleReload}
+                        accessibilityRole="button"
+                        accessibilityLabel="Muat ulang"
+                        accessibilityHint="Coba tampilkan konten lagi"
+                    >
                         <Text style={styles.buttonText}>Muat Ulang</Text>
                     </TouchableOpacity>
                 </ScrollView>

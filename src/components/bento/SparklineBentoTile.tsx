@@ -4,7 +4,7 @@
 // Indikator segmen aktif memakai preset `fadeSwap` (MOT-2) supaya terasa
 // "Flip" (PRD §9.3 #5) dengan varian reduced-motion.
 import React, { useMemo } from 'react';
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { AccessibilityInfo, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { BentoTile, type BentoTileWidth } from '../common/BentoGrid';
@@ -104,12 +104,26 @@ export function SparklineBentoTile({
     );
 
     const values = useMemo(() => series.map((p) => p.net), [series]);
-    const totalIncome = transactions
-        .filter((t) => t.type === 'income')
-        .reduce((acc, t) => acc + t.amount, 0);
-    const totalExpense = transactions
-        .filter((t) => t.type === 'expense')
-        .reduce((acc, t) => acc + t.amount, 0);
+
+    // HOME-5/A11Y: legenda "Masuk / Keluar" wajib mencerminkan RENTANG AKTIF,
+    // bukan seluruh `recentTransactions` (dulu dihitung dari semua data —
+    // tidak sinkron dengan sparkline di bawahnya). Karena rentangnya sama
+    // dengan `buildCashflowSeries` (RANGE_DAYS), angka legenda dan garis
+    // selalu membaca himpunan transaksi yang sama.
+    const rangeTotals = useMemo(() => {
+        const now = Date.now();
+        const from = now - RANGE_DAYS[range] * 24 * 60 * 60 * 1000;
+        let income = 0;
+        let expense = 0;
+        for (const t of transactions) {
+            if (t.date < from || t.date > now) continue;
+            if (t.type === 'income') income += t.amount;
+            else expense += t.amount;
+        }
+        return { income, expense };
+    }, [range, transactions]);
+    const totalIncome = rangeTotals.income;
+    const totalExpense = rangeTotals.expense;
 
     const minPoint = values.length ? Math.min(...values) : 0;
     const maxPoint = values.length ? Math.max(...values) : 0;
@@ -139,6 +153,13 @@ export function SparklineBentoTile({
                                     accessibilityRole="tab"
                                     accessibilityState={{ selected: active }}
                                     accessibilityLabel={`Rentang ${item}`}
+                                    accessibilityHint="Ubah rentang grafik arus kas"
+                                    // HOME-5: screen reader diumumkan pergantian rentang.
+                                    onPressIn={() =>
+                                        AccessibilityInfo.announceForAccessibility(
+                                            `Rentang ${item} dipilih`
+                                        )
+                                    }
                                     style={styles.segmentItem}
                                 >
                                     {active ? (
@@ -164,13 +185,14 @@ export function SparklineBentoTile({
             <View style={styles.legend}>
                 <View style={styles.legendItem}>
                     <View style={[styles.dot, { backgroundColor: colors.success }]} />
-                    <Text style={[styles.legendText, { color: colors.textSecondary }]} numberOfLines={1}>
+                    {/* A11Y-3: nominal menyusut proporsional agar tidak patah di skala 130%. */}
+                    <Text style={[styles.legendText, { color: colors.textSecondary }]} adjustsFontSizeToFit numberOfLines={1}>
                         Masuk {formatRupiahShort(totalIncome)}
                     </Text>
                 </View>
                 <View style={styles.legendItem}>
                     <View style={[styles.dot, { backgroundColor: colors.danger }]} />
-                    <Text style={[styles.legendText, { color: colors.textSecondary }]} numberOfLines={1}>
+                    <Text style={[styles.legendText, { color: colors.textSecondary }]} adjustsFontSizeToFit numberOfLines={1}>
                         Keluar {formatRupiahShort(totalExpense)}
                     </Text>
                 </View>

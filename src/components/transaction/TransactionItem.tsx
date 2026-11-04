@@ -146,6 +146,28 @@ export function TransactionItem({ transaction, onDelete, onEdit, onPress }: Tran
                                 },
                             ]}
                         >
+                            {/* OCR-7: penanda struk — transaksi yang dibuat
+                                lewat OCR punya receipt_id. Hanya penanda
+                                (bukan tombol): baris tetap ketuk → detail,
+                                dan detail sudah punya pratinjau struk. */}
+                            {transaction.receipt_id ? (
+                                <View
+                                    style={styles.receiptBadge}
+                                    accessibilityElementsHidden={false}
+                                >
+                                    <MaterialCommunityIcons
+                                        name="paperclip"
+                                        size={12}
+                                        color={isIncome ? colors.success : colors.danger}
+                                    />
+                                    <Text
+                                        style={[styles.receiptBadgeText, { color: isIncome ? colors.success : colors.danger }]}
+                                        accessibilityLabel="Struk dilampirkan"
+                                    >
+                                        Struk dilampirkan
+                                    </Text>
+                                </View>
+                            ) : null}
                             <Text
                                 style={[styles.amount, { color: isIncome ? colors.success : colors.danger }]}
                                 allowFontScaling={true}
@@ -223,6 +245,16 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet.
         paddingVertical: 8,
         borderRadius: BorderRadius.lg,
         borderWidth: 1,
+    },
+    // OCR-7: penanda kecil "struk dilampirkan" di sisi kanan row.
+    receiptBadge: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 2,
+    },
+    receiptBadgeText: {
+        fontFamily: FontFamily.bodyMedium,
+        fontSize: FontSize.caption,
     },
     amount: {
         fontFamily: FontFamily.bodyBold,

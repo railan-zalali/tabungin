@@ -7,6 +7,7 @@ Tabungin adalah aplikasi pencatatan keuangan berbasis Expo dan React Native deng
 - Dashboard, transaksi, dompet, target tabungan, laporan, dan pengaturan dalam satu aplikasi.
 - Fokus Android Expo dengan UI yang lebih tegas, responsif, dan aman untuk layar kecil.
 - State management memakai Zustand, persistence lokal memakai Expo SQLite, dan backend sync memakai Supabase.
+- Sistem motion terpusat: preset bertoken + `<Reveal>` di `src/motion`, dengan varian reduced-motion untuk semua animasi — lihat `docs/motion.md`.
 
 ## Stack
 
@@ -101,6 +102,7 @@ src/
   components/   reusable UI
   constants/    tokens tema, warna, layout, tipografi
   database/     schema SQLite, query, sync
+  motion/       sistem animasi (tokens, presets, timeline)
   navigation/   tab dan stack navigator
   screens/      layar aplikasi
   store/        Zustand stores

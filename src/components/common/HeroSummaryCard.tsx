@@ -148,7 +148,15 @@ export function HeroSummaryCard({
             ) : null}
 
             {ctaLabel && onPressCta ? (
-                <TouchableOpacity style={styles.cta} onPress={onPressCta}>
+                // HOME-5/A11Y: kartu hero dipakai banyak layar — perubahan
+                // minimal, hanya prop aksesibilitas di CTA.
+                <TouchableOpacity
+                    style={styles.cta}
+                    onPress={onPressCta}
+                    accessibilityRole="button"
+                    accessibilityLabel={ctaLabel}
+                    accessibilityHint="Buka rincian terkait konten kartu ini"
+                >
                     <Text style={styles.ctaText}>{ctaLabel}</Text>
                     <MaterialCommunityIcons name="chevron-right" size={16} color={colors.textInverse} />
                 </TouchableOpacity>

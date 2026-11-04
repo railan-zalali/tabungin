@@ -37,6 +37,10 @@ type TabRouteName = keyof TabParamList;
 /**
  * Metadata tab dock (PRD §7.1). Diekspor agar urutan & label tab bisa diuji
  * tanpa merender navigator.
+ *
+ * HOME-5: aksen tab aktif DISETARAKAN ke `primary` untuk SEMUA tab. Warna
+ * success/warning/info hanya boleh dipakai untuk status DATA (ring anggaran,
+ * ikon arus kas, dsb.) — bukan untuk menandai status navigasi di dock.
  */
 export const TAB_META: Record<
     TabRouteName,
@@ -52,20 +56,23 @@ export const TAB_META: Record<
         label: 'Transaksi',
         icon: 'swap-horizontal',
         activeIcon: 'swap-horizontal-bold',
-        accent: 'success',
+        // HOME-5: aksen tab disamakan ke primary (bukan success).
+        accent: 'primary',
     },
     // PRD §7.1: tab Target menggantikan Dompet + Setelan di dock.
     Targets: {
         label: 'Target',
         icon: 'target',
         activeIcon: 'target',
-        accent: 'warning',
+        // HOME-5: aksen tab disamakan ke primary (bukan warning).
+        accent: 'primary',
     },
     Report: {
         label: 'Laporan',
         icon: 'chart-box-outline',
         activeIcon: 'chart-box',
-        accent: 'info',
+        // HOME-5: aksen tab disamakan ke primary (bukan info).
+        accent: 'primary',
     },
 };
 

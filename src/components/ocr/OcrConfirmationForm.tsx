@@ -25,6 +25,7 @@ import { useTheme } from '../../store/useThemeStore';
 import { useCategoryStore } from '../../store/useCategoryStore';
 import type { OcrExtractedData } from '../../types/ocr';
 import { formatRupiah, formatInputRupiah, parseRupiah } from '../../utils/currency';
+import { HapticPattern } from '../../utils/hapticPatterns';
 import { formatDateLong } from '../../utils/date';
 import { resolveCategoryByKey } from '../../utils/categoryResolver';
 import { Button } from '../common/Button';
@@ -115,11 +116,13 @@ export function OcrConfirmationForm({
 
     const handleSave = () => {
         if (amountMissing) {
+            HapticPattern.error();
             setAmountTouched(true);
             setEditor('amount');
             amountInputRef.current?.focus();
             return;
         }
+        HapticPattern.success();
         onSave({
             amount: parsedAmount,
             date: draft.date,
@@ -239,6 +242,8 @@ export function OcrConfirmationForm({
                                                     setAmountInput(formatInputRupiah(String(candidate)));
                                                 }}
                                                 accessibilityRole="button"
+                                                accessibilityLabel={`Pakai kandidat ${formatRupiah(candidate)}`}
+                                                accessibilityHint="Mengganti nominal dengan kandidat ini"
                                                 style={styles.chip}
                                             >
                                                 <Text style={styles.chipText}>
@@ -257,6 +262,7 @@ export function OcrConfirmationForm({
                                         }}
                                         accessibilityRole="button"
                                         accessibilityLabel="Selesai ubah nominal"
+                                        accessibilityHint="Menutup editor dan menyimpan nominal"
                                         style={styles.doneLink}
                                     >
                                         <Text style={styles.doneText}>Selesai</Text>
@@ -348,6 +354,8 @@ export function OcrConfirmationForm({
                                 <Pressable
                                     onPress={() => setEditor(null)}
                                     accessibilityRole="button"
+                                    accessibilityLabel="Selesai ubah nama tempat"
+                                    accessibilityHint="Menutup editor nama merchant"
                                     style={styles.doneLink}
                                 >
                                     <Text style={styles.doneText}>Selesai</Text>
@@ -393,6 +401,8 @@ export function OcrConfirmationForm({
                                 <Pressable
                                     onPress={() => setEditor(null)}
                                     accessibilityRole="button"
+                                    accessibilityLabel="Selesai pilih kategori"
+                                    accessibilityHint="Menutup pemilih kategori"
                                     style={styles.doneLink}
                                 >
                                     <Text style={styles.doneText}>Selesai</Text>
@@ -420,6 +430,8 @@ export function OcrConfirmationForm({
                             <Pressable
                                 onPress={onRetake}
                                 accessibilityRole="button"
+                                accessibilityLabel="Scan ulang struk"
+                                accessibilityHint="Membuang hasil ini dan membuka kamera lagi"
                                 style={styles.linkBtn}
                             >
                                 <Text style={styles.secondaryLink}>Scan ulang</Text>
@@ -427,6 +439,8 @@ export function OcrConfirmationForm({
                             <Pressable
                                 onPress={handleUseAdvanced}
                                 accessibilityRole="button"
+                                accessibilityLabel="Lanjut ke form transaksi lengkap"
+                                accessibilityHint="Membuka AddTransaction dengan hasil scan terisi otomatis"
                                 style={styles.linkBtn}
                             >
                                 <Text style={[styles.secondaryLink, styles.linkAccent]}>
@@ -434,7 +448,12 @@ export function OcrConfirmationForm({
                                 </Text>
                             </Pressable>
                         </View>
-                        <Pressable onPress={onManual}>
+                        <Pressable
+                            onPress={onManual}
+                            accessibilityRole="button"
+                            accessibilityLabel="Buang hasil scan & isi manual"
+                            accessibilityHint="Membuang hasil scan dan kembali ke form transaksi biasa"
+                        >
                             <Text style={styles.discardLink}>Buang hasil & isi manual</Text>
                         </Pressable>
                     </View>

@@ -37,7 +37,13 @@ export function CategoryQuickSheet({ visible, type, selected, onSelect, onClose 
 
     return (
         <Modal transparent animationType="none" onRequestClose={onClose} visible>
-            <Pressable style={styles.backdrop} onPress={onClose} accessibilityLabel="Tutup pemilih kategori">
+            <Pressable
+                style={styles.backdrop}
+                onPress={onClose}
+                accessibilityRole="button"
+                accessibilityLabel="Tutup pemilih kategori"
+                accessibilityHint="Ketuk area gelap untuk menutup"
+            >
                 <Pressable style={[styles.sheet, { backgroundColor: colors.surfaceCard }]} onPress={undefined}>
                         <Text style={[styles.title, { color: colors.textPrimary }]}>
                             Pilih kategori

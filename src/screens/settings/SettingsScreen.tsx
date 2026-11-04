@@ -44,7 +44,16 @@ function SettingRow({ icon, tone, title, subtitle, onPress, rightElement }: Sett
     const palette = toneMap[tone];
 
     return (
-        <TouchableOpacity style={styles.settingRow} onPress={onPress} disabled={!onPress && !rightElement}>
+        <TouchableOpacity
+            style={styles.settingRow}
+            onPress={onPress}
+            disabled={!onPress && !rightElement}
+            // A11Y-1: baris hijau hanya punya role/label BILA bisa ditekan —
+            // baris pembawa Switch tidak boleh menelan role switch di kanannya.
+            accessibilityRole={onPress ? 'button' : undefined}
+            accessibilityLabel={onPress ? `${title}, ${subtitle}` : undefined}
+            accessibilityHint={onPress ? `Buka ${title}` : undefined}
+        >
             <View style={[styles.settingIcon, { backgroundColor: palette.bg }]}>
                 <MaterialCommunityIcons name={icon as any} size={20} color={palette.fg} />
             </View>
@@ -262,6 +271,8 @@ export function SettingsScreen() {
                             <Switch
                                 value={pushGranted}
                                 onValueChange={handlePushToggle}
+                                accessibilityLabel="Notifikasi push"
+                                accessibilityHint="Aktifkan izin notifikasi sistem agar pengingat dan undangan terkirim"
                                 trackColor={{ false: colors.surfaceMuted, true: colors.primaryLight }}
                                 thumbColor={pushGranted ? colors.primary : colors.surfaceElevated}
                             />
@@ -288,6 +299,8 @@ export function SettingsScreen() {
                                 value={mode === 'dark'}
                                 onValueChange={(value) => setMode(value ? 'dark' : 'light')}
                                 disabled={followSystem}
+                                accessibilityLabel="Mode gelap"
+                                accessibilityHint="Ganti tampilan gelap atau terang"
                                 trackColor={{ false: colors.surfaceMuted, true: colors.primaryLight }}
                                 thumbColor={mode === 'dark' ? colors.primary : colors.surfaceElevated}
                             />
@@ -303,6 +316,8 @@ export function SettingsScreen() {
                             <Switch
                                 value={followSystem}
                                 onValueChange={setFollowSystem}
+                                accessibilityLabel="Ikuti mode sistem"
+                                accessibilityHint="Mode gelap dan terang mengikuti pengaturan perangkat"
                                 trackColor={{ false: colors.surfaceMuted, true: colors.primaryLight }}
                                 thumbColor={followSystem ? colors.primary : colors.surfaceElevated}
                             />
@@ -327,6 +342,9 @@ export function SettingsScreen() {
                                     key={option.id}
                                     style={[styles.textSizeButton, textSize === option.id ? styles.textSizeButtonActive : null]}
                                     onPress={() => setTextSize(option.id as typeof textSize)}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={`Teks ${option.label}`}
+                                    accessibilityState={{ selected: textSize === option.id }}
                                 >
                                     <Text style={[styles.textSizeButtonText, textSize === option.id ? styles.textSizeButtonTextActive : null]}>
                                         {option.label}
@@ -345,6 +363,8 @@ export function SettingsScreen() {
                             <Switch
                                 value={reduceMotion}
                                 onValueChange={setReduceMotion}
+                                accessibilityLabel="Kurangi gerakan"
+                                accessibilityHint="Matikan animasi yang tidak esensial"
                                 trackColor={{ false: colors.surfaceMuted, true: colors.primaryLight }}
                                 thumbColor={reduceMotion ? colors.primary : colors.surfaceElevated}
                             />
@@ -360,6 +380,8 @@ export function SettingsScreen() {
                             <Switch
                                 value={showCommandBar}
                                 onValueChange={setShowCommandBar}
+                                accessibilityLabel="Tampilkan command bar"
+                                accessibilityHint="Aktifkan input cepat pencatatan di Beranda"
                                 trackColor={{ false: colors.surfaceMuted, true: colors.primaryLight }}
                                 thumbColor={showCommandBar ? colors.primary : colors.surfaceElevated}
                             />
@@ -375,6 +397,8 @@ export function SettingsScreen() {
                             <Switch
                                 value={hapticEnabled}
                                 onValueChange={setHapticEnabled}
+                                accessibilityLabel="Getar"
+                                accessibilityHint="Getaran halus saat interaksi penting"
                                 trackColor={{ false: colors.surfaceMuted, true: colors.primaryLight }}
                                 thumbColor={hapticEnabled ? colors.primary : colors.surfaceElevated}
                             />
@@ -396,6 +420,8 @@ export function SettingsScreen() {
                             <Switch
                                 value={saveReceiptImages}
                                 onValueChange={setSaveReceiptImages}
+                                accessibilityLabel="Simpan gambar struk"
+                                accessibilityHint="Simpan gambar struk di perangkat agar bisa dibuka lagi"
                                 trackColor={{ false: colors.surfaceMuted, true: colors.primaryLight }}
                                 thumbColor={saveReceiptImages ? colors.primary : colors.surfaceElevated}
                             />
@@ -460,21 +486,8 @@ export function SettingsScreen() {
                             <Switch
                                 value={biometricEnabled}
                                 onValueChange={setBiometricEnabled}
-                                trackColor={{ false: colors.surfaceMuted, true: colors.primaryLight }}
-                                thumbColor={biometricEnabled ? colors.primary : colors.surfaceElevated}
-                            />
-                        }
-                    />
-                    <View style={styles.divider} />
-                    <SettingRow
-                        icon="fingerprint"
-                        tone="success"
-                        title="Kunci Biometrik"
-                        subtitle="Gunakan sidik jari atau wajah untuk membuka aplikasi."
-                        rightElement={
-                            <Switch
-                                value={biometricEnabled}
-                                onValueChange={setBiometricEnabled}
+                                accessibilityLabel="Kunci biometrik"
+                                accessibilityHint="Gunakan sidik jari atau wajah untuk membuka aplikasi"
                                 trackColor={{ false: colors.surfaceMuted, true: colors.primaryLight }}
                                 thumbColor={biometricEnabled ? colors.primary : colors.surfaceElevated}
                             />

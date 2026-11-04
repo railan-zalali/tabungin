@@ -294,10 +294,20 @@ export function BudgetScreen({ embedded = false, createSignal = 0 }: BudgetScree
                                                 <Text style={styles.budgetAmount}>{formatRupiah(budget.amount)}</Text>
                                             </View>
                                             <View style={styles.budgetActions}>
-                                                <TouchableOpacity onPress={() => handleEdit(budget.category, budget.amount)}>
+                                                <TouchableOpacity
+                                                    onPress={() => handleEdit(budget.category, budget.amount)}
+                                                    accessibilityRole="button"
+                                                    accessibilityLabel={`Edit budget ${budget.category}`}
+                                                    hitSlop={12}
+                                                >
                                                     <MaterialCommunityIcons name="pencil-outline" size={20} color={colors.info} />
                                                 </TouchableOpacity>
-                                                <TouchableOpacity onPress={() => handleDelete(budget.id, budget.category)}>
+                                                <TouchableOpacity
+                                                    onPress={() => handleDelete(budget.id, budget.category)}
+                                                    accessibilityRole="button"
+                                                    accessibilityLabel={`Hapus budget ${budget.category}`}
+                                                    hitSlop={12}
+                                                >
                                                     <MaterialCommunityIcons name="trash-can-outline" size={20} color={colors.danger} />
                                                 </TouchableOpacity>
                                             </View>

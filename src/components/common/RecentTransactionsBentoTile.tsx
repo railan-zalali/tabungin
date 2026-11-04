@@ -60,14 +60,20 @@ export function RecentTransactionsBentoTile({
                     </Text>
                 </View>
                 {onPressSeeAll ? (
-                    <Text
+                    // HOME-5: "Lihat semua" punya target sentuh ≥ 44 dp dan hint
+                    // supaya screen reader tahu tujuan tautannya.
+                    <Pressable
                         onPress={onPressSeeAll}
-                        accessibilityRole="link"
+                        accessibilityRole="button"
                         accessibilityLabel="Lihat semua transaksi"
-                        style={[styles.seeAll, { color: colors.primary }]}
+                        accessibilityHint="Buka daftar transaksi lengkap"
+                        hitSlop={12}
+                        style={styles.seeAll}
                     >
-                        Lihat semua
-                    </Text>
+                        <Text style={[styles.seeAllText, { color: colors.primary }]}>
+                            Lihat semua
+                        </Text>
+                    </Pressable>
                 ) : null}
             </View>
 
@@ -103,44 +109,60 @@ export function RecentTransactionsBentoTile({
                             // halus; entri baris baru lewat preset bertoken.
                             layout={motion.presets.listLayout({ reduced: reducedMotion })}
                             entering={motion.presets.listItemIn(index, { reduced: reducedMotion })}
-                            style={styles.row}
                         >
-                            <View
-                                style={[styles.iconWrap, { backgroundColor: colors.surfaceInset }]}
-                                accessibilityElementsHidden
+                            {/* HOME-5: baris kini tappable — membuka detail
+                                transaksi. Konten dibungkus Pressable agar
+                                animasi MOT-7 di Animated.View tetap utuh;
+                                feedback sentuh cukup android_ripple kecil
+                                (BentoGrid sudah memberi haptik tap). */}
+                            <Pressable
+                                onPress={onPressTransaction ? () => onPressTransaction(tx.id) : undefined}
+                                disabled={!onPressTransaction}
+                                accessibilityRole="button"
+                                accessibilityLabel={`Transaksi ${tx.note || tx.category}, ${tx.type === 'income' ? 'Pemasukan' : 'Pengeluaran'} ${formatCurrency(tx.amount)}`}
+                                android_ripple={{ color: colors.border, borderless: false }}
+                                style={styles.row}
                             >
-                                <MaterialCommunityIcons
-                                    name={tx.type === 'income' ? 'arrow-down-bold' : 'arrow-up-bold'}
-                                    size={16}
-                                    color={tx.type === 'income' ? colors.success : colors.danger}
-                                />
-                            </View>
-                            <View style={styles.middle}>
+                                <View
+                                    style={[styles.iconWrap, { backgroundColor: colors.surfaceInset }]}
+                                    accessibilityElementsHidden
+                                >
+                                    <MaterialCommunityIcons
+                                        name={tx.type === 'income' ? 'arrow-down-bold' : 'arrow-up-bold'}
+                                        size={16}
+                                        color={tx.type === 'income' ? colors.success : colors.danger}
+                                    />
+                                </View>
+                                <View style={styles.middle}>
+                                    <Text
+                                        style={[styles.description, { color: colors.textPrimary }]}
+                                        numberOfLines={1}
+                                    >
+                                        {tx.note || tx.category}
+                                    </Text>
+                                    <Text
+                                        style={[styles.category, { color: colors.textTertiary }]}
+                                        numberOfLines={1}
+                                    >
+                                        {tx.category}
+                                    </Text>
+                                </View>
                                 <Text
-                                    style={[styles.description, { color: colors.textPrimary }]}
+                                    style={[
+                                        styles.amount,
+                                        {
+                                            color: tx.type === 'income' ? colors.success : colors.danger,
+                                            fontVariant: ['tabular-nums'],
+                                        },
+                                    ]}
+                                    // A11Y-3: nominal menyusut proporsional di skala teks besar
+                                    // agar tidak patah di 130%.
+                                    adjustsFontSizeToFit
                                     numberOfLines={1}
                                 >
-                                    {tx.note || tx.category}
+                                    {tx.type === 'income' ? '+' : '−'} {formatCurrency(tx.amount)}
                                 </Text>
-                                <Text
-                                    style={[styles.category, { color: colors.textTertiary }]}
-                                    numberOfLines={1}
-                                >
-                                    {tx.category}
-                                </Text>
-                            </View>
-                            <Text
-                                style={[
-                                    styles.amount,
-                                    {
-                                        color: tx.type === 'income' ? colors.success : colors.danger,
-                                        fontVariant: ['tabular-nums'],
-                                    },
-                                ]}
-                                numberOfLines={1}
-                            >
-                                {tx.type === 'income' ? '+' : '−'} {formatCurrency(tx.amount)}
-                            </Text>
+                            </Pressable>
                         </Animated.View>
                     ))}
                 </View>
@@ -187,7 +209,13 @@ const styles = StyleSheet.create({
         fontSize: FontSize.caption,
         letterSpacing: 1.1,
     },
+    // HOME-5: Pressable "Lihat semua" — target sentuh ≥ 44 dp.
     seeAll: {
+        minHeight: 44,
+        justifyContent: 'center',
+        paddingHorizontal: 4,
+    },
+    seeAllText: {
         fontFamily: FontFamily.bodyMedium,
         fontSize: FontSize.caption,
     },

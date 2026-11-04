@@ -293,18 +293,17 @@ export function DashboardScreen() {
                             })
                         }
                     />
-                </BentoGrid>
 
-                {/* HOME-3: skeleton berbentuk ubin (pulse satu grup) menggantikan
-                    teks "Menyiapkan data…"; baterai grid tetap stabil. */}
-                {/* HOME-3: skeleton berbentuk ubin (pulse satu grup) menggantikan
-                    teks "Menyiapkan data…" — hanya saat data anggaran/target
-                    sungguh belum ada, agar refresh tidak berkedip. */}
-                {budgetLoading || savingLoading ? (
-                    budgets.length === 0 && activeGoals.length === 0 ? (
-                        <BentoTileSkeleton columns={2} />
-                    ) : null
-                ) : null}
+                    {/* HOME-3: skeleton berbentuk ubin (pulse satu grup) menggantikan
+                        teks "Menyiapkan data…" — hanya saat data anggaran/target
+                        sungguh belum ada, agar refresh tidak berkedip. Ditaruh di
+                        dalam BentoGrid agar lebar & gap ikut konsistensi grid. */}
+                    {budgetLoading || savingLoading ? (
+                        budgets.length === 0 && activeGoals.length === 0 ? (
+                            <BentoTileSkeleton columns={2} />
+                        ) : null
+                    ) : null}
+                </BentoGrid>
             </ScrollView>
 
             {/* HOME-1: command bar DI LUAR ScrollView, menempel di atas tab

@@ -191,7 +191,13 @@ export function WalletMemberList({ walletId }: WalletMemberListProps) {
                   />
                 </View>
               </View>
-              <TouchableOpacity onPress={() => handleRemove(member.id)} style={styles.removeBtn}>
+              <TouchableOpacity
+                onPress={() => handleRemove(member.id)}
+                style={styles.removeBtn}
+                accessibilityRole="button"
+                accessibilityLabel={`Hapus anggota ${member.user_email}`}
+                hitSlop={8}
+              >
                 <MaterialCommunityIcons name='trash-can-outline' size={20} color={colors.danger} />
               </TouchableOpacity>
             </View>

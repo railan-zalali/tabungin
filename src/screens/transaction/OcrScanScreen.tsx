@@ -8,7 +8,7 @@
 //   - OCR-5: kegagalan tampil spesifik per jenis (izin/gambar/mesin) dengan
 //     aksi yang relevan, bukan satu pesan generik.
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import * as ImagePicker from "expo-image-picker";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -22,6 +22,7 @@ import { useTransactionStore } from "../../store/useTransactionStore";
 import { useWalletStore } from "../../store/useWalletStore";
 import { useTheme } from "../../store/useThemeStore";
 import { showToast } from "../../components/common/Toast";
+import { HapticPattern } from "../../utils/hapticPatterns";
 import { ocrService } from "../../services/ocrService";
 import type { OcrPrefill, OcrErrorKind } from "../../types/ocr";
 import type { TransactionNavigationProp } from "../../types/navigation";
@@ -123,6 +124,26 @@ export function OcrScanScreen() {
     useEffect(() => {
         reset();
     }, [reset]);
+
+    // Umpan balik haptic perubahan status pipeline (dipanggil di layar, bukan
+    // di store, supaya test store tidak ikut menjalankan expo-haptics).
+    // Pemanggilan dijaga dengan ref status sebelumnya agar tidak fire ganda
+    // saat re-render dengan status yang sama.
+    const prevStatusRef = useRef(status);
+    useEffect(() => {
+        const prev = prevStatusRef.current;
+        prevStatusRef.current = status;
+        if (prev === status) return;
+        if (status === "review") {
+            // Tahap terakhir pipeline selesai — hasil siap diperiksa.
+            HapticPattern.success();
+        } else if (status === "error") {
+            HapticPattern.error();
+        } else if (status === "idle" && prev === "processing") {
+            // OCR-4: batal dari overlay — status kembali ke idle.
+            HapticPattern.tap();
+        }
+    }, [status]);
 
     // Kalau layar ditutup (back/gesture) sebelum hasil dipakai, baris receipt
     // dan gambarnya dibuang supaya tidak menumpuk sebagai data yatim.
@@ -262,6 +283,8 @@ export function OcrScanScreen() {
                         void useTransactionStore.getState().removeTransaction(transaction.id);
                     },
                 });
+                // Toast konfirmasi muncul — umpan balik sukses sekali di sini.
+                HapticPattern.success();
 
                 reset();
                 // Pindah ke Beranda supaya saldo & transaksi terbaru langsung
@@ -269,6 +292,7 @@ export function OcrScanScreen() {
                 navigation.navigate("Dashboard");
             } catch (saveError) {
                 console.warn("[OcrScan] Gagal menyimpan hasil OCR:", saveError);
+                HapticPattern.error();
                 Alert.alert(
                     "Gagal menyimpan",
                     "Transaksi belum tersimpan. Coba lagi, atau pakai tombol Lanjutan untuk mengedit form lengkap.",
@@ -551,16 +575,34 @@ export function OcrScanScreen() {
                     </View>
                 </ContentPanel>
 
-                <View style={styles.privacy}>
+                {/* OCR-8: pernyataan privasi kini interaktif — ketuk untuk
+                    membuka Setelan (di root stack, NAV-4) tempat preferensi
+                    "Simpan gambar struk" diubah. */}
+                <Pressable
+                    style={styles.privacy}
+                    onPress={() => navigation.navigate("Settings", { screen: "SettingsMain" })}
+                    accessibilityRole="button"
+                    accessibilityLabel="Ubah setelan simpan gambar struk"
+                    accessibilityHint="Membuka Pengaturan untuk menyalakan atau mematikan penyimpanan gambar struk"
+                >
                     <MaterialCommunityIcons name="shield-lock-outline" size={16} color={colors.success} />
-                    <Text style={styles.privacyText}>
-                        {saveReceiptImages
-                            ? "Gambar struk disimpan lokal dan hanya disinkronkan saat kamu login. Bisa dimatikan di Pengaturan."
-                            : "Gambar struk tidak disimpan. Hanya teks dan hasil ekstraksi yang tersimpan."}
-                    </Text>
-                </View>
+                    <View style={styles.privacyTextWrap}>
+                        <Text style={styles.privacyText}>
+                            {saveReceiptImages
+                                ? "Gambar struk disimpan lokal dan hanya disinkronkan saat kamu login. Bisa dimatikan di Pengaturan."
+                                : "Gambar struk tidak disimpan. Hanya teks dan hasil ekstraksi yang tersimpan."}
+                        </Text>
+                        <Text style={styles.privacyLink}>Ubah di Setelan ›</Text>
+                    </View>
+                </Pressable>
 
-                <TouchableOpacity onPress={handleManual} style={styles.manualLink}>
+                <TouchableOpacity
+                    onPress={handleManual}
+                    style={styles.manualLink}
+                    accessibilityRole="button"
+                    accessibilityLabel="Isi transaksi manual tanpa struk"
+                    accessibilityHint="Menutup layar scan dan membuka form transaksi biasa"
+                >
                     <Text style={styles.manualLinkText}>Lewati scan, isi transaksi manual</Text>
                 </TouchableOpacity>
             </ScrollView>
@@ -685,6 +727,15 @@ const getStyles = (colors: ReturnType<typeof useTheme>["colors"]) =>
             fontSize: FontSize.label,
             lineHeight: 16,
             color: colors.textTertiary,
+        },
+        privacyTextWrap: {
+            flex: 1,
+            gap: 4,
+        },
+        privacyLink: {
+            fontFamily: FontFamily.bodyBold,
+            fontSize: FontSize.label,
+            color: colors.primary,
         },
         manualLink: {
             alignItems: "center",

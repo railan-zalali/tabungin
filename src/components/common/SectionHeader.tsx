@@ -21,7 +21,13 @@ export function SectionHeader({ title, subtitle, actionLabel, onAction }: Sectio
                 {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
             </View>
             {actionLabel && onAction ? (
-                <TouchableOpacity onPress={onAction} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                <TouchableOpacity
+                    onPress={onAction}
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                    accessibilityRole="button"
+                    accessibilityLabel={actionLabel}
+                    accessibilityHint={`Buka ${title}`}
+                >
                     <Text style={styles.actionLabel}>{actionLabel}</Text>
                 </TouchableOpacity>
             ) : null}

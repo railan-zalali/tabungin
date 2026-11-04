@@ -32,7 +32,7 @@ type PermissionState = "checking" | "granted" | "denied";
 
 export function CameraViewfinder({ onCapture, onClose, onPickGallery, busy = false }: CameraViewfinderProps) {
     const insets = useSafeAreaInsets();
-    const { colors, isDark } = useTheme();
+    const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
     const cameraRef = useRef<CameraView | null>(null);
 
@@ -100,15 +100,33 @@ export function CameraViewfinder({ onCapture, onClose, onPickGallery, busy = fal
                 <Text style={styles.permissionBody}>
                     Izinkan kamera untuk memotret struk. Kamu tetap bisa memilih foto struk dari galeri.
                 </Text>
-                <TouchableOpacity style={styles.deniedPrimary} onPress={handleRequestSettings}>
+                <TouchableOpacity
+                    style={styles.deniedPrimary}
+                    onPress={handleRequestSettings}
+                    accessibilityRole="button"
+                    accessibilityLabel="Buka pengaturan kamera"
+                    accessibilityHint="Membuka setelan sistem untuk memberi izin kamera"
+                >
                     <MaterialCommunityIcons name="cog-outline" size={18} color={colors.textInverse} />
                     <Text style={styles.deniedPrimaryText}>Buka Pengaturan</Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={styles.deniedSecondary} onPress={onPickGallery}>
+                <TouchableOpacity
+                    style={styles.deniedSecondary}
+                    onPress={onPickGallery}
+                    accessibilityRole="button"
+                    accessibilityLabel="Pilih struk dari galeri"
+                    accessibilityHint="Alternatif saat izin kamera ditolak"
+                >
                     <MaterialCommunityIcons name="image-multiple-outline" size={18} color={colors.primary} />
                     <Text style={styles.deniedSecondaryText}>Gunakan Galeri</Text>
                 </TouchableOpacity>
-                <TouchableOpacity onPress={onClose} style={styles.deniedClose}>
+                <TouchableOpacity
+                    onPress={onClose}
+                    style={styles.deniedClose}
+                    accessibilityRole="button"
+                    accessibilityLabel="Tutup kamera"
+                    accessibilityHint="Keluar dari layar scan struk"
+                >
                     <Text style={styles.deniedCloseText}>Tutup</Text>
                 </TouchableOpacity>
             </View>
@@ -140,7 +158,9 @@ export function CameraViewfinder({ onCapture, onClose, onPickGallery, busy = fal
                     style={styles.iconButton}
                     onPress={() => setFlash((current) => (current === "off" ? "auto" : current === "auto" ? "on" : "off"))}
                     accessibilityRole="button"
-                    accessibilityLabel={`Flash ${flash}`}
+                    accessibilityLabel="Mode flash kamera"
+                    accessibilityHint="Ketuk untuk berpindah antara mati, otomatis, dan menyala"
+                    accessibilityState={{ checked: flash === "on" }}
                 >
                     <MaterialCommunityIcons
                         name={flash === "on" ? "flash" : flash === "auto" ? "flash-auto" : "flash-off"}
@@ -164,7 +184,14 @@ export function CameraViewfinder({ onCapture, onClose, onPickGallery, busy = fal
             </View>
 
             <View style={[styles.bottomBar, { paddingBottom: insets.bottom + 20 }]}>
-                <TouchableOpacity style={styles.sideButton} onPress={onPickGallery} disabled={busy}>
+                <TouchableOpacity
+                    style={styles.sideButton}
+                    onPress={onPickGallery}
+                    disabled={busy}
+                    accessibilityRole="button"
+                    accessibilityLabel="Pilih foto struk dari galeri"
+                    accessibilityHint="Membuka galeri untuk memilih foto struk tanpa memotret"
+                >
                     <MaterialCommunityIcons name="image-multiple-outline" size={24} color={colors.textInverse} />
                     <Text style={styles.sideLabel}>Galeri</Text>
                 </TouchableOpacity>
@@ -183,14 +210,10 @@ export function CameraViewfinder({ onCapture, onClose, onPickGallery, busy = fal
                     )}
                 </TouchableOpacity>
 
-                <View style={styles.sideButton}>
-                    <MaterialCommunityIcons
-                        name={isDark ? "weather-night" : "white-balance-sunny"}
-                        size={24}
-                        color={colors.textInverse}
-                    />
-                    <Text style={styles.sideLabel}>{isDark ? "Gelap" : "Terang"}</Text>
-                </View>
+                {/* Spacer sejajar tombol samping: menggantikan tombol tema yang
+                    tidak berfungsi (label "Gelap"/"Terang" tanpa onPress) supaya
+                    shutter tetap tepat di tengah bar bawah. */}
+                <View style={styles.sideButton} />
             </View>
         </View>
     );

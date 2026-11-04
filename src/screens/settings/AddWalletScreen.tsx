@@ -198,11 +198,14 @@ export function AddWalletScreen() {
             <View style={styles.inputGroup}>
               <Text style={styles.label}>Warna Penanda</Text>
               <View style={styles.colorsRow}>
-                {WalletColorChoices.map((c) => (
+                {WalletColorChoices.map((c, colorIndex) => (
                   <TouchableOpacity
                     key={c}
                     style={[styles.colorBtn, { backgroundColor: c }]}
                     onPress={() => setColor(c)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Warna dompet ${colorIndex + 1}`}
+                    accessibilityState={{ selected: color === c }}
                   >
                     {color === c && (
                       <View style={styles.checkIcon}>
@@ -224,6 +227,8 @@ export function AddWalletScreen() {
               <Switch
                 value={isDefault}
                 onValueChange={setIsDefault}
+                accessibilityLabel="Jadikan dompet utama"
+                accessibilityHint="Transaksi otomatis memakai dompet ini kecuali dipilih yang lain"
                 trackColor={{ false: colors.neutral300, true: colors.primaryLight }}
                 thumbColor={isDefault ? colors.primary : colors.surfaceElevated}
               />

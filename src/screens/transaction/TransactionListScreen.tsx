@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { RefreshControl, SectionList, StyleSheet, Text, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { BorderRadius } from '../../constants/theme';
 import { FontFamily, FontSize } from '../../constants/typography';
 import { useScreenLayout } from '../../hooks/useScreenLayout';
+import { listLayout, listItemIn, useReducedMotion } from '../../motion';
 import { formatCurrency } from '../../utils/currency';
 import { formatDateGroup } from '../../utils/date';
 import type { Transaction } from '../../types/transaction';
@@ -27,6 +29,9 @@ export function TransactionListScreen() {
     const { colors } = useTheme();
     const { contentBottomSpacing } = useScreenLayout();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
+    // OCR-6/MOT-7: transaksi baru hasil OCR "mengalir" masuk ke daftar lewat
+    // entri listItemIn + layout FLIP; mode reduce otomatis fade ≤ 120 ms.
+    const reducedMotion = useReducedMotion();
     const {
         transactions,
         isLoading,
@@ -191,15 +196,24 @@ export function TransactionListScreen() {
                             </View>
                         )}
                         renderItem={({ item, index, section }) => (
-                            <View style={styles.itemBlock}>
-                                <TransactionItem
-                                    transaction={item}
-                                    onDelete={removeTransaction}
-                                    onEdit={(id) => navigation.navigate('AddTransaction', { editId: id })}
-                                    onPress={(transaction) => navigation.navigate('TransactionDetail', { transactionId: transaction.id })}
-                                />
-                                {index < section.data.length - 1 ? <View style={styles.separator} /> : null}
-                            </View>
+                            // MOT-7 (padanan Flip): item tergeser berpindah
+                            // halus saat daftar berubah; item baru (termasuk
+                            // hasil OCR) masuk lewat preset listItemIn dengan
+                            // varian reduced-motion otomatis.
+                            <Animated.View
+                                layout={listLayout({ reduced: reducedMotion })}
+                                entering={listItemIn(index, { reduced: reducedMotion })}
+                            >
+                                <View style={styles.itemBlock}>
+                                    <TransactionItem
+                                        transaction={item}
+                                        onDelete={removeTransaction}
+                                        onEdit={(id) => navigation.navigate('AddTransaction', { editId: id })}
+                                        onPress={(transaction) => navigation.navigate('TransactionDetail', { transactionId: transaction.id })}
+                                    />
+                                    {index < section.data.length - 1 ? <View style={styles.separator} /> : null}
+                                </View>
+                            </Animated.View>
                         )}
                         renderSectionFooter={() => <View style={{ height: 16 }} />}
                         onEndReachedThreshold={0.4}

@@ -55,7 +55,13 @@ export function AuthScreenLayout({
                     keyboardShouldPersistTaps="handled"
                 >
                     {topAction ? (
-                        <TouchableOpacity style={styles.topAction} onPress={topAction.onPress}>
+                        <TouchableOpacity
+                            style={styles.topAction}
+                            onPress={topAction.onPress}
+                            accessibilityRole="button"
+                            accessibilityLabel={topAction.label}
+                            accessibilityHint="Tindakan utama di bagian atas layar ini"
+                        >
                             {topAction.icon ? (
                                 <MaterialCommunityIcons name={topAction.icon as any} size={18} color={colors.primary} />
                             ) : null}
@@ -82,7 +88,12 @@ export function AuthScreenLayout({
                     {children}
 
                     {footerAction ? (
-                        <TouchableOpacity style={styles.footerAction} onPress={footerAction.onPress}>
+                        <TouchableOpacity
+                            style={styles.footerAction}
+                            onPress={footerAction.onPress}
+                            accessibilityRole="button"
+                            accessibilityLabel={footerAction.label}
+                        >
                             <Text style={styles.footerActionText}>{footerAction.label}</Text>
                         </TouchableOpacity>
                     ) : null}

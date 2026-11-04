@@ -69,7 +69,12 @@ export function FilterBar<T extends string, U extends string>({
                     placeholderTextColor={colors.textDisabled}
                 />
                 {searchValue ? (
-                    <TouchableOpacity onPress={() => onSearchChange('')}>
+                    <TouchableOpacity
+                        onPress={() => onSearchChange('')}
+                        accessibilityRole="button"
+                        accessibilityLabel="Bersihkan pencarian"
+                        hitSlop={12}
+                    >
                         <MaterialCommunityIcons name="close-circle" size={18} color={colors.textSecondary} />
                     </TouchableOpacity>
                 ) : null}

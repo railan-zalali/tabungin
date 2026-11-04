@@ -157,7 +157,14 @@ export function ReportScreen() {
                 title="Laporan"
                 subtitle="Snapshot, tren, dan breakdown utama untuk membaca ritme keuanganmu."
                 rightSlot={
-                    <TouchableOpacity style={styles.exportButton} onPress={handleExportPDF} disabled={isExporting}>
+                    <TouchableOpacity
+                        style={styles.exportButton}
+                        onPress={handleExportPDF}
+                        disabled={isExporting}
+                        accessibilityRole="button"
+                        accessibilityLabel="Ekspor laporan PDF"
+                        accessibilityHint="Bagikan laporan sebagai berkas PDF"
+                    >
                         {isExporting ? (
                             <ActivityIndicator size="small" color={colors.primary} />
                         ) : (
