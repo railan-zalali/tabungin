@@ -18,9 +18,9 @@ import {
     Text,
     View,
 } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import { useReducedMotion } from '../../motion';
-import { sheetIn } from '../../motion/presets';
+import { sheetIn, fadeSwap } from '../../motion/presets';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Button } from './Button';
 import { BorderRadius, Spacing } from '../../constants/theme';
@@ -250,7 +250,7 @@ export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced, onSca
 
                         {error ? (
                             <Animated.Text
-                                entering={FadeIn.duration(120)}
+                                entering={fadeSwap({ reduced: reducedMotion })}
                                 style={[styles.error, { color: colors.danger }]}
                                 accessibilityLiveRegion="polite"
                             >

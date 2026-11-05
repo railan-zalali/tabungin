@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import { useNavigation } from '@react-navigation/native';
 import { AppScreenHeader } from '../../components/common/AppScreenHeader';
 import { ScreenShell } from '../../components/common/ScreenShell';
@@ -8,7 +8,7 @@ import { SegmentedControl } from '../../components/common/SegmentedControl';
 import { SavingListScreen } from '../saving/SavingListScreen';
 import { DebtListScreen } from '../debt/DebtListScreen';
 import { BudgetScreen } from '../budget/BudgetScreen';
-import { MotionTokens, useReducedMotion } from '../../motion';
+import { useReducedMotion, fadeSwap, fadeSwapOut } from '../../motion';
 import type { TargetNavigationProp } from '../../types/navigation';
 
 /**
@@ -36,9 +36,7 @@ export function TargetsScreen() {
     // Sinyal untuk membuka form budget (lihat `BudgetScreen.createSignal`).
     const [budgetCreateSignal, setBudgetCreateSignal] = useState(0);
 
-    const transition = reducedMotion
-        ? FadeIn.duration(120)
-        : FadeIn.duration(MotionTokens.duration.fast);
+    const transition = fadeSwap({ reduced: reducedMotion });
 
     // Mode sematan menyembunyikan header tiap daftar — termasuk tombol
     // "buat"-nya. Karena itu aksi membuat harus disediakan oleh host; tanpa
@@ -83,7 +81,12 @@ export function TargetsScreen() {
             {/* Key pada segmen memaksa remount agar tiap daftar memuat data
                 sendiri saat pertama kali dibuka — mencegah empty state yang
                 menyesatkan. */}
-            <Animated.View key={segment} entering={transition} exiting={FadeOut.duration(90)} style={styles.content}>
+            <Animated.View
+                key={segment}
+                entering={transition}
+                exiting={fadeSwapOut({ reduced: reducedMotion })}
+                style={styles.content}
+            >
                 {segment === 'savings' ? (
                     <SavingListScreen embedded />
                 ) : segment === 'debts' ? (

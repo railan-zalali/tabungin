@@ -2,8 +2,8 @@
 
 Kosakata/disiplin diambil dari **gsap-skills**, teknologinya **Reanimated 4**.
 Sumber kebenaran: PRD-v3 §6.1 (MOT-1..8) dan Lampiran A/B. Semua animasi masuk
-wajib lewat modul `src/motion` — guard test T7 menegakkan dengan mode **fail**
-(`__tests__/guards/motionDiscipline.test.ts`).
+wajib lewat modul `src/motion` — pemeriksa statis T7 menegakkan mode **fail**
+melalui `npm run motion:check`.
 
 ## 1. Token (`src/constants/theme.ts` → `Motion`)
 
@@ -84,9 +84,9 @@ Layar **dilarang** memakai `entering={FadeInDown.delay(n).springify()}` langsung
 10. Perubahan layout list = padanan `Flip` (`listLayout()`), bukan hilang-muncul.
 11. Gerak menjelaskan perubahan, bukan sekadar menghias.
 
-## 6. Guard T7 (melewati CI)
+## 6. Pemeriksa T7 (melewati CI)
 
-Pengujian `motionDiscipline` memindai `src/{components,screens,hooks}` dan
+`scripts/check-motion-discipline.mjs` memindai `src/{components,screens,hooks}` dan
 **menggagalkan build** bila ditemukan: `.delay(<literal>)`, `withDelay(<literal>)`,
 `.springify()` mentah, animasi properti layout di `useAnimatedStyle`, atau
 `entering=`/`layout=` tanpa rujukan `Reveal`/preset `motion`. Ledger warisan

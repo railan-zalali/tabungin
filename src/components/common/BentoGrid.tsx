@@ -8,14 +8,13 @@
 import React from 'react';
 import { Pressable, StyleSheet, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import Animated, {
-    FadeInDown,
     useAnimatedStyle,
     useSharedValue,
     withTiming,
 } from 'react-native-reanimated';
 import { Spacing } from '../../constants/theme';
 import { useTheme } from '../../store/useThemeStore';
-import { MotionTokens, useReducedMotion } from '../../motion';
+import { MotionTokens, useReducedMotion, listItemIn } from '../../motion';
 import { HapticPattern } from '../../utils/hapticPatterns';
 
 // `Pressable` menerima style berupa fungsi `{pressed}`; `Animated` hanya
@@ -73,13 +72,9 @@ export function BentoGrid({ children, columns, gap = Spacing.md, style }: BentoG
                             ? '48.5%'
                             : '100%';
 
-                // PRD §9.3 #1: satu timeline untuk masuknya seluruh ubin, dengan
-                // stagger. Pada reduced-motion stagger dimatikan total (§9.3 #10).
-                const entrance = reducedMotion
-                    ? undefined
-                    : FadeInDown.duration(MotionTokens.duration.normal).delay(
-                          index * MotionTokens.stagger.sm
-                      );
+                // PRD §9.3 #1: masuk ubin lewat preset bertoken (stagger di
+                // dalam preset, bukan delay manual). Reduced-motion → fade ≤ 120 ms.
+                const entrance = listItemIn(index, { reduced: reducedMotion });
 
                 return (
                     <Animated.View

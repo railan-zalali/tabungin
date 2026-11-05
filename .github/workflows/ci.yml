@@ -25,6 +25,8 @@ jobs:
 
       - name: Run typecheck
         run: npm run typecheck
+      - name: Motion discipline guard (T7)
+        run: npm run motion:check
 
   test:
     name: Unit Tests
