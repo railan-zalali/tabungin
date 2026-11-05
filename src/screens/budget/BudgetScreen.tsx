@@ -9,6 +9,7 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useNavigation } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { BorderRadius } from '../../constants/theme';
@@ -26,6 +27,8 @@ import { EmptyState } from '../../components/common/EmptyState';
 import { HeroSummaryCard } from '../../components/common/HeroSummaryCard';
 import { ScreenShell } from '../../components/common/ScreenShell';
 import { SectionHeader } from '../../components/common/SectionHeader';
+import { Reveal } from '../../components/common/Reveal';
+import { enterStack, listLayout, listItemIn, useReducedMotion } from '../../motion';
 
 interface BudgetScreenProps {
     /** Mode sematan untuk tab Target (PRD §10.5 TGT-1). Default false. */
@@ -46,6 +49,7 @@ export function BudgetScreen({ embedded = false, createSignal = 0 }: BudgetScree
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
     const { contentBottomSpacing } = useScreenLayout();
+    const reducedMotion = useReducedMotion();
     const {
         budgets,
         loadBudgets,
@@ -138,25 +142,28 @@ export function BudgetScreen({ embedded = false, createSignal = 0 }: BudgetScree
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={[styles.content, { paddingBottom: contentBottomSpacing }]}
             >
-                <HeroSummaryCard
-                    eyebrow="Kontrol pengeluaran"
-                    title="Porsi budget bulan ini"
-                    value={formatRupiah(totalBudget)}
-                    description={
-                        budgetLeft >= 0
-                            ? `Masih ada ruang ${formatRupiah(budgetLeft)} sebelum melewati batas yang kamu tetapkan.`
-                            : `Pengeluaran sudah melewati budget sebesar ${formatRupiah(Math.abs(budgetLeft))}.`
-                    }
-                    icon="chart-pie"
-                    tone={budgetLeft >= 0 ? 'primary' : 'warning'}
-                    badges={
-                        <>
-                            <ContextBadge icon="cash-multiple" label={`Terpakai ${formatRupiah(totalSpent)}`} inverse />
-                            <ContextBadge icon="alert-outline" label={`${categoriesOver} kategori kritis`} inverse />
-                        </>
-                    }
-                />
+                <Reveal index={0} preset="enterStack">
+                    <HeroSummaryCard
+                        eyebrow="Kontrol pengeluaran"
+                        title="Porsi budget bulan ini"
+                        value={formatRupiah(totalBudget)}
+                        description={
+                            budgetLeft >= 0
+                                ? `Masih ada ruang ${formatRupiah(budgetLeft)} sebelum melewati batas yang kamu tetapkan.`
+                                : `Pengeluaran sudah melewati budget sebesar ${formatRupiah(Math.abs(budgetLeft))}.`
+                        }
+                        icon="chart-pie"
+                        tone={budgetLeft >= 0 ? 'primary' : 'warning'}
+                        badges={
+                            <>
+                                <ContextBadge icon="cash-multiple" label={`Terpakai ${formatRupiah(totalSpent)}`} inverse />
+                                <ContextBadge icon="alert-outline" label={`${categoriesOver} kategori kritis`} inverse />
+                            </>
+                        }
+                    />
+                </Reveal>
 
+                <Reveal index={1} preset="enterStack">
                 <ContentPanel>
                     <SectionHeader
                         title={isEditing ? 'Atur budget kategori' : 'Budget baru'}
@@ -234,7 +241,9 @@ export function BudgetScreen({ embedded = false, createSignal = 0 }: BudgetScree
                         />
                     </View>
                 </ContentPanel>
+                </Reveal>
 
+                <Reveal index={2} preset="enterStack">
                 <ContentPanel>
                     <SectionHeader
                         title="Kesehatan budget"
@@ -261,7 +270,9 @@ export function BudgetScreen({ embedded = false, createSignal = 0 }: BudgetScree
                         </View>
                     </View>
                 </ContentPanel>
+                </Reveal>
 
+                <Reveal index={3} preset="enterStack">
                 <ContentPanel>
                     <SectionHeader
                         title="Budget aktif"
@@ -282,12 +293,16 @@ export function BudgetScreen({ embedded = false, createSignal = 0 }: BudgetScree
                         />
                     ) : (
                         <View style={styles.budgetList}>
-                            {budgets.map((budget) => {
+                            {budgets.map((budget, index) => {
                                 const overLimit = budget.spent > budget.amount;
                                 const progress = Math.min(100, budget.percentage);
 
                                 return (
-                                    <View key={budget.id} style={styles.budgetCard}>
+                                    <Animated.View
+                                        key={budget.id}
+                                        layout={listLayout({ reduced: reducedMotion })}
+                                        entering={listItemIn(index, { reduced: reducedMotion })}
+                                        style={styles.budgetCard}>
                                         <View style={styles.budgetTopRow}>
                                             <View style={styles.budgetCopy}>
                                                 <Text style={styles.budgetCategory}>{budget.category}</Text>
@@ -333,12 +348,13 @@ export function BudgetScreen({ embedded = false, createSignal = 0 }: BudgetScree
                                                     : `Sisa ${formatRupiah(budget.amount - budget.spent)}`}
                                             </Text>
                                         </View>
-                                    </View>
+                                    </Animated.View>
                                 );
                             })}
                         </View>
                     )}
                 </ContentPanel>
+                </Reveal>
             </ScrollView>
         </Root>
     );

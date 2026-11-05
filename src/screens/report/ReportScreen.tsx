@@ -23,6 +23,8 @@ import { ScreenShell } from '../../components/common/ScreenShell';
 import { SectionHeader } from '../../components/common/SectionHeader';
 import { SegmentedControl } from '../../components/common/SegmentedControl';
 import { EmptyState } from '../../components/common/EmptyState';
+import { Reveal } from '../../components/common/Reveal';
+import { enterStack, useReducedMotion } from '../../motion';
 
 type PeriodFilter = 'month' | '3months' | '6months' | 'year';
 
@@ -95,6 +97,7 @@ export function ReportScreen() {
     const { colors } = useTheme();
     const { contentBottomSpacing } = useScreenLayout();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
+    const reducedMotion = useReducedMotion();
     const navigation = useNavigation<ReportNavigationProp>();
     const { getCategorySummary, getMonthlyData } = useTransactionStore();
     const { categories, loadCategories } = useCategoryStore();
@@ -179,6 +182,7 @@ export function ReportScreen() {
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={[styles.content, { paddingBottom: contentBottomSpacing }]}
             >
+                <Reveal index={0} preset="enterStack">
                 <HeroSummaryCard
                     eyebrow="Snapshot Periode"
                     title="Selisih kas pada periode terpilih"
@@ -193,7 +197,9 @@ export function ReportScreen() {
                     }
                     tone={netBalance >= 0 ? 'primary' : 'warning'}
                 />
+                </Reveal>
 
+                <Reveal index={1} preset="enterStack">
                 <View style={styles.periodCard}>
                     <SectionHeader
                         title="Pilih periode"
@@ -206,7 +212,9 @@ export function ReportScreen() {
                         options={PERIOD_OPTIONS}
                     />
                 </View>
+                </Reveal>
 
+                <Reveal index={2} preset="enterStack">
                 <View style={styles.insightList}>
                     <SectionHeader
                         title="Detail insight"
@@ -233,7 +241,9 @@ export function ReportScreen() {
                         insights.map((insight) => <InsightCard key={insight.id} insight={insight} />)
                     )}
                 </View>
+                </Reveal>
 
+                <Reveal index={3} preset="enterStack">
                 {isLoading ? (
                     <EmptyState icon="chart-box-outline" title="Menyiapkan laporan" description="Sedang memuat snapshot dan breakdown kategori." compact />
                 ) : expenseCategories.length === 0 && incomeCategories.length === 0 ? (
@@ -304,6 +314,7 @@ export function ReportScreen() {
                         </View>
                     </>
                 )}
+                </Reveal>
             </ScrollView>
         </ScreenShell>
     );

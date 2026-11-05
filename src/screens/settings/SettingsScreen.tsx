@@ -20,7 +20,9 @@ import { useTheme, useThemeStore } from '../../store/useThemeStore';
 import { AppScreenHeader } from '../../components/common/AppScreenHeader';
 import { ContextBadge } from '../../components/common/ContextBadge';
 import { HeroSummaryCard } from '../../components/common/HeroSummaryCard';
+import { Reveal } from '../../components/common/Reveal';
 import { ScreenShell } from '../../components/common/ScreenShell';
+import { enterStack, useReducedMotion } from '../../motion';
 
 interface SettingRowProps {
     icon: string;
@@ -82,6 +84,7 @@ export function SettingsScreen() {
     const { colors } = useTheme();
     const { contentBottomSpacing } = useScreenLayout();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
+    const reducedMotion = useReducedMotion();
     const { user, logout, deleteAccount, biometricEnabled, setBiometricEnabled } = useAuthStore();
     const { unreadCount } = useNotificationStore();
     const {
@@ -224,6 +227,7 @@ export function SettingsScreen() {
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={[styles.content, { paddingBottom: contentBottomSpacing }]}
             >
+                <Reveal index={0} preset="enterStack">
                 <HeroSummaryCard
                     eyebrow="Akun Utama"
                     title={user?.name ?? 'Pengguna Tabungin'}
@@ -237,7 +241,9 @@ export function SettingsScreen() {
                         </>
                     }
                 />
+                </Reveal>
 
+                <Reveal index={1} preset="enterStack">
                 <TouchableOpacity style={styles.profileCard} onPress={() => navigation.navigate('Profile')}>
                     <View style={[styles.avatar, { backgroundColor: user?.avatarColor ?? colors.primary }]}>
                         <Text style={styles.avatarText}>{userInitial}</Text>
@@ -248,7 +254,9 @@ export function SettingsScreen() {
                     </View>
                     <MaterialCommunityIcons name="chevron-right" size={20} color={colors.textDisabled} />
                 </TouchableOpacity>
+                </Reveal>
 
+                <Reveal index={2} preset="enterStack">
                 <SettingSection title="Prioritas harian">
                     <SettingRow
                         icon="bell-outline"
@@ -287,7 +295,9 @@ export function SettingsScreen() {
                         onPress={() => navigation.navigate('Wallets', { screen: 'WalletList' })}
                     />
                 </SettingSection>
+                </Reveal>
 
+                <Reveal index={3} preset="enterStack">
                 <SettingSection title="Tampilan dan aksesibilitas">
                     <SettingRow
                         icon="theme-light-dark"
@@ -405,7 +415,9 @@ export function SettingsScreen() {
                         }
                     />
                 </SettingSection>
+                </Reveal>
 
+                <Reveal index={4} preset="enterStack">
                 <SettingSection title="Data dan otomasi">
                     <SettingRow
                         icon="image-multiple-outline"
@@ -475,7 +487,9 @@ export function SettingsScreen() {
                         onPress={() => navigation.navigate('ExportData')}
                     />
                 </SettingSection>
+                </Reveal>
 
+                <Reveal index={5} preset="enterStack">
                 <SettingSection title="Keamanan akun">
                     <SettingRow
                         icon="fingerprint"
@@ -510,6 +524,7 @@ export function SettingsScreen() {
                         onPress={handleDeleteAccount}
                     />
                 </SettingSection>
+                </Reveal>
             </ScrollView>
         </ScreenShell>
     );

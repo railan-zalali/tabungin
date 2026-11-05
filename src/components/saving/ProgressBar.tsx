@@ -10,7 +10,6 @@ import Animated, {
     useSharedValue,
     useAnimatedStyle,
     withSpring,
-    withDelay,
     cancelAnimation,
 } from 'react-native-reanimated';
 import { FontFamily, FontSize } from '../../constants/typography';
@@ -54,10 +53,7 @@ export function ProgressBar({
             scaleValue.value = target;
             return;
         }
-        scaleValue.value = withDelay(
-            animationDelay,
-            withSpring(target, MotionTokens.spring.soft)
-        );
+        scaleValue.value = withSpring(target, MotionTokens.spring.soft);
     }, [target, animationDelay, reducedMotion, scaleValue]);
 
     const animFill = useAnimatedStyle(() => ({

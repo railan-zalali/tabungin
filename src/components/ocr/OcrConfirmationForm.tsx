@@ -9,8 +9,9 @@
 //
 // OCR-3: kandidat nominal lewat chips (hanya bila parser mengembalikannya —
 // `amountCandidates`); bila kosong, tampilan cukup minta isi manual.
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+    AccessibilityInfo,
     Pressable,
     StyleSheet,
     Text,
@@ -90,6 +91,30 @@ export function OcrConfirmationForm({
     const [showDatePicker, setShowDatePicker] = useState(false);
     const [amountTouched, setAmountTouched] = useState(false);
     const amountInputRef = useRef<TextInput>(null);
+    /** Tandai agar pengumuman layar scan hanya sekali saat data pertama kali tersedia. */
+    const ocrAnnouncedRef = useRef(false);
+
+    useEffect(() => {
+        // Hanya umumkan sekali saat hasil scan pertama kali tersedia; ref mencegah
+        // double-announce pada re-render berikutnya meski prop `extracted` berganti referensi.
+        if (ocrAnnouncedRef.current) return;
+        const adaHasil =
+            extracted.amount !== null ||
+            extracted.date !== null ||
+            extracted.merchant !== null;
+        if (!adaHasil) return;
+        ocrAnnouncedRef.current = true;
+
+        const nominal =
+            extracted.amount !== null ? formatRupiah(extracted.amount) : 'belum terdeteksi';
+        const tanggal =
+            extracted.date !== null ? formatDateLong(extracted.date) : 'belum terdeteksi';
+        const merchant = extracted.merchant ?? 'belum terdeteksi';
+
+        AccessibilityInfo.announceForAccessibility(
+            `Hasil scan struk tersedia. Nominal ${nominal}, tanggal ${tanggal}, merchant ${merchant}.`,
+        );
+    }, [extracted]);
 
     const resolvedCategory = useMemo(() => {
         if (!draft.category) return null;

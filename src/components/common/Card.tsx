@@ -1,15 +1,10 @@
-// Komponen Card dengan fade + slide-up entrance animation
-import React, { useEffect } from 'react';
+// Komponen Card dengan entrance animation lewat preset motion (`src/motion/presets`).
+import React from 'react';
 import { StyleSheet, ViewStyle } from 'react-native';
-import Animated, {
-    useSharedValue,
-    useAnimatedStyle,
-    withTiming,
-    withDelay,
-    Easing,
-} from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
+import { enterStack } from '../../motion/presets';
 import { useTheme } from '../../store/useThemeStore';
-import { BorderRadius } from '../../constants/theme';
+import { BorderRadius } from '../../constants/theme';
 
 interface CardProps {
     children: React.ReactNode;
@@ -30,29 +25,16 @@ export function Card({
     animationDelay = 0,
     interactive = false,
 }: CardProps) {
-    const opacity = useSharedValue(0);
-    const translateY = useSharedValue(20);
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
-
-    useEffect(() => {
-        opacity.value = withDelay(
-            animationDelay,
-            withTiming(1, { duration: 350, easing: Easing.out(Easing.ease) })
-        );
-        translateY.value = withDelay(
-            animationDelay,
-            withTiming(0, { duration: 350, easing: Easing.out(Easing.ease) })
-        );
-    }, [animationDelay, opacity, translateY]);
-
-    const animatedStyle = useAnimatedStyle(() => ({
-        opacity: opacity.value,
-        transform: [{ translateY: translateY.value }],
-    }));
+    const entering = React.useMemo(
+        () => enterStack(0).delay(animationDelay),
+        [animationDelay]
+    );
 
     return (
         <Animated.View
+            entering={entering}
             style={[
                 styles.base,
                 variant === 'flat' && styles.flat,
@@ -61,7 +43,6 @@ export function Card({
                 elevated ? styles.shadowLg : variant !== 'flat' ? styles.shadowSm : null,
                 interactive && styles.interactive,
                 style,
-                animatedStyle,
             ]}
         >
             {children}
