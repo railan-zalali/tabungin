@@ -1,0 +1,2129 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TabungIn — Audit UI/UX Mendalam &amp; 3 Opsi Konsep Redesign</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;600;700;800&family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,500&family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700;800&family=Nunito+Sans:wght@400;600;700;800&family=Outfit:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #F6F4EF;
+      --bg-alt: #EFECE4;
+      --surface: #FFFFFF;
+      --surface-soft: #FAF9F6;
+      --ink: #111916;
+      --ink-2: #3E4D46;
+      --ink-3: #64756D;
+      --line: #DDD8CC;
+      --line-strong: #C5BEB0;
+      --accent: #047857;
+      --accent-soft: #E6F6EF;
+      --accent-dark: #065F46;
+      --brass: #B45309;
+      --brass-soft: #FEF3C7;
+      --danger: #B91C1C;
+      --danger-soft: #FEE2E2;
+      --info: #1D4ED8;
+      --info-soft: #DBEAFE;
+      --dark-panel: #0E1613;
+      --dark-panel-2: #15221D;
+      --dark-ink: #ECFDF5;
+      --dark-muted: #9AB0A6;
+      --radius-sm: 10px;
+      --radius-md: 16px;
+      --radius-lg: 24px;
+      --shadow-sm: 0 2px 8px rgba(17, 25, 22, 0.05);
+      --shadow-md: 0 12px 32px rgba(17, 25, 22, 0.08);
+      --shadow-lg: 0 24px 60px rgba(17, 25, 22, 0.14);
+      --font-display: 'Fraunces', Georgia, serif;
+      --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; font-size: 16px; }
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+      background-image:
+        radial-gradient(circle at 12% 0%, rgba(4, 120, 87, 0.07), transparent 36%),
+        radial-gradient(circle at 88% 8%, rgba(180, 83, 9, 0.06), transparent 32%);
+    }
+
+    /* Typography */
+    h1, h2, h3, h4 { margin: 0; line-height: 1.2; color: var(--ink); }
+    h1, h2 { font-family: var(--font-display); font-weight: 600; letter-spacing: -0.02em; }
+    p { margin: 0 0 1rem; color: var(--ink-2); }
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.84em;
+      background: var(--bg-alt);
+      padding: 0.14em 0.42em;
+      border-radius: 6px;
+      color: var(--accent-dark);
+      border: 1px solid var(--line);
+    }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .tnum { font-variant-numeric: tabular-nums; }
+
+    /* Container */
+    .wrap {
+      width: 100%;
+      max-width: 1240px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Sticky Header */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: rgba(246, 244, 239, 0.88);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--line);
+    }
+    .topbar-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      min-height: 64px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--ink);
+      font-weight: 800;
+      font-size: 0.95rem;
+      letter-spacing: -0.02em;
+      flex-shrink: 0;
+    }
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #047857, #064E3B);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 1.1rem;
+      box-shadow: 0 4px 12px rgba(4, 120, 87, 0.25);
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding: 4px 0;
+    }
+    .nav-links::-webkit-scrollbar { display: none; }
+    .nav-links a {
+      text-decoration: none;
+      color: var(--ink-2);
+      font-size: 0.84rem;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 999px;
+      white-space: nowrap;
+      transition: background 0.18s, color 0.18s;
+    }
+    .nav-links a:hover, .nav-links a:focus-visible {
+      background: var(--surface);
+      color: var(--accent-dark);
+      outline: none;
+    }
+
+    /* Hero */
+    .hero {
+      padding: 64px 0 48px;
+      border-bottom: 1px solid var(--line);
+    }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent-dark);
+      background: var(--accent-soft);
+      border: 1px solid rgba(4, 120, 87, 0.2);
+      padding: 6px 12px;
+      border-radius: 999px;
+      margin-bottom: 20px;
+    }
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.35fr 0.95fr;
+      gap: 36px;
+      align-items: end;
+    }
+    .hero h1 {
+      font-size: clamp(2.1rem, 4.4vw, 3.4rem);
+      line-height: 1.08;
+      margin-bottom: 18px;
+    }
+    .hero h1 em {
+      font-style: italic;
+      color: var(--accent);
+    }
+    .hero-lead {
+      font-size: 1.06rem;
+      color: var(--ink-2);
+      max-width: 62ch;
+      margin-bottom: 24px;
+    }
+    .meta-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .meta-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--ink-2);
+    }
+
+    /* Executive Scoreboard */
+    .hero-board {
+      background: var(--dark-panel);
+      color: var(--dark-ink);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+      box-shadow: var(--shadow-lg);
+      border: 1px solid #22362E;
+    }
+    .hero-board-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 18px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid rgba(255,255,255,0.1);
+    }
+    .hero-board-head span {
+      font-family: var(--font-mono);
+      font-size: 0.74rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--dark-muted);
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+    .kpi-card {
+      background: var(--dark-panel-2);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 14px;
+      padding: 14px;
+    }
+    .kpi-val {
+      font-family: var(--font-mono);
+      font-size: 1.65rem;
+      font-weight: 600;
+      line-height: 1.1;
+      margin-bottom: 4px;
+    }
+    .kpi-val.bad { color: #FCA5A5; }
+    .kpi-val.warn { color: #FCD34D; }
+    .kpi-val.good { color: #6EE7B7; }
+    .kpi-label {
+      font-size: 0.78rem;
+      color: var(--dark-muted);
+      line-height: 1.35;
+    }
+
+    /* Sections */
+    section.block {
+      padding: 64px 0;
+      border-bottom: 1px solid var(--line);
+    }
+    .section-head {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 16px;
+      margin-bottom: 32px;
+    }
+    .section-num {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--accent);
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      margin-bottom: 8px;
+      display: block;
+    }
+    .section-head h2 {
+      font-size: clamp(1.65rem, 3vw, 2.35rem);
+    }
+    .section-desc {
+      max-width: 58ch;
+      color: var(--ink-2);
+      margin: 8px 0 0;
+    }
+
+    /* Cards & Grids */
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+      padding: 24px;
+      box-shadow: var(--shadow-sm);
+    }
+    .card h3 {
+      font-size: 1.08rem;
+      font-weight: 700;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .card-muted {
+      background: var(--surface-soft);
+    }
+
+    /* Badges */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .badge-p0 { background: var(--danger-soft); color: var(--danger); border: 1px solid #FECACA; }
+    .badge-p1 { background: var(--brass-soft); color: var(--brass); border: 1px solid #FDE68A; }
+    .badge-p2 { background: var(--info-soft); color: var(--info); border: 1px solid #BFDBFE; }
+    .badge-pass { background: var(--accent-soft); color: var(--accent-dark); border: 1px solid #A7F3D0; }
+    .badge-fail { background: var(--danger-soft); color: var(--danger); border: 1px solid #FECACA; }
+
+    /* Tables */
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-sm);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+      min-width: 640px;
+    }
+    th, td {
+      padding: 13px 16px;
+      text-align: left;
+      border-bottom: 1px solid var(--line);
+      vertical-align: top;
+    }
+    th {
+      background: var(--surface-soft);
+      font-size: 0.76rem;
+      font-family: var(--font-mono);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--ink-3);
+      font-weight: 600;
+    }
+    tr:last-child td { border-bottom: none; }
+
+    /* Contrast Swatch Chip */
+    .pair-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 10px;
+      border-radius: 8px;
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      font-weight: 600;
+      border: 1px solid rgba(0,0,0,0.1);
+    }
+
+    /* Pain Points Filter */
+    .filter-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 20px;
+    }
+    .filter-btn {
+      appearance: none;
+      border: 1px solid var(--line-strong);
+      background: var(--surface);
+      color: var(--ink-2);
+      font-family: var(--font-sans);
+      font-size: 0.84rem;
+      font-weight: 600;
+      padding: 8px 16px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.18s;
+      min-height: 40px;
+    }
+    .filter-btn:hover { border-color: var(--accent); color: var(--accent-dark); }
+    .filter-btn.active {
+      background: var(--ink);
+      color: #fff;
+      border-color: var(--ink);
+    }
+
+    .pain-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .pain-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-left: 4px solid var(--accent);
+      border-radius: var(--radius-md);
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: transform 0.18s, box-shadow 0.18s;
+    }
+    .pain-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
+    .pain-card[data-sev="p0"] { border-left-color: var(--danger); }
+    .pain-card[data-sev="p1"] { border-left-color: var(--brass); }
+    .pain-card[data-sev="p2"] { border-left-color: var(--info); }
+    .pain-card.hidden { display: none; }
+    .pain-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .pain-title { font-weight: 700; font-size: 0.98rem; color: var(--ink); }
+    .pain-body { font-size: 0.88rem; color: var(--ink-2); margin: 0; }
+    .pain-loc { font-size: 0.78rem; color: var(--ink-3); }
+
+    /* Redesign Option Tabs */
+    .option-switcher {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 28px;
+    }
+    .opt-tab {
+      text-align: left;
+      background: var(--surface);
+      border: 2px solid var(--line);
+      border-radius: var(--radius-md);
+      padding: 18px 20px;
+      cursor: pointer;
+      transition: all 0.2s;
+      font-family: var(--font-sans);
+    }
+    .opt-tab:hover { border-color: var(--ink-3); transform: translateY(-2px); }
+    .opt-tab.active {
+      border-color: var(--ink);
+      background: var(--ink);
+      color: #fff;
+      box-shadow: var(--shadow-md);
+    }
+    .opt-tab .opt-tag {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      opacity: 0.75;
+      display: block;
+      margin-bottom: 6px;
+    }
+    .opt-tab .opt-name {
+      font-family: var(--font-display);
+      font-size: 1.25rem;
+      font-weight: 600;
+      display: block;
+      margin-bottom: 4px;
+    }
+    .opt-tab .opt-sub {
+      font-size: 0.82rem;
+      opacity: 0.82;
+      display: block;
+    }
+
+    .option-panel { display: none; animation: fadeIn 0.28s ease; }
+    .option-panel.active { display: block; }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Option Layout */
+    .opt-hero {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 28px;
+      align-items: start;
+      margin-bottom: 28px;
+    }
+    .swatch-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .swatch {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: hidden;
+      background: var(--surface);
+    }
+    .swatch-color {
+      height: 54px;
+      display: flex;
+      align-items: flex-end;
+      padding: 6px 8px;
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 600;
+    }
+    .swatch-meta {
+      padding: 8px 10px;
+      font-size: 0.76rem;
+    }
+    .swatch-meta strong { display: block; color: var(--ink); font-size: 0.78rem; }
+    .swatch-meta span { font-family: var(--font-mono); color: var(--ink-3); font-size: 0.71rem; }
+
+    /* Interactive Phone Mockup */
+    .mockup-stage {
+      background: var(--dark-panel);
+      border-radius: var(--radius-lg);
+      padding: 22px;
+      color: var(--dark-ink);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+      box-shadow: var(--shadow-lg);
+    }
+    .screen-pills {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+      width: 100%;
+    }
+    .screen-pill {
+      appearance: none;
+      border: 1px solid rgba(255,255,255,0.16);
+      background: rgba(255,255,255,0.06);
+      color: #D1DDD7;
+      font-family: var(--font-sans);
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.16s;
+      min-height: 34px;
+    }
+    .screen-pill:hover { background: rgba(255,255,255,0.14); }
+    .screen-pill.active {
+      background: #FFFFFF;
+      color: #111916;
+      border-color: #FFFFFF;
+    }
+
+    .phone-frame {
+      width: 100%;
+      max-width: 332px;
+      min-height: 590px;
+      border-radius: 36px;
+      border: 8px solid #1E2924;
+      box-shadow: 0 24px 48px rgba(0, 0, 0, 0.45);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+    .phone-status {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 18px 6px;
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 600;
+    }
+    .phone-body {
+      flex: 1;
+      padding: 10px 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow-y: auto;
+    }
+    .phone-nav {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      align-items: center;
+      padding: 8px 8px 12px;
+      font-size: 0.64rem;
+      font-weight: 700;
+      text-align: center;
+      border-top: 1px solid rgba(0,0,0,0.08);
+    }
+    .phone-nav .fab-mini {
+      width: 38px;
+      height: 38px;
+      border-radius: 999px;
+      margin: -18px auto 0;
+      display: grid;
+      place-items: center;
+      font-size: 1.25rem;
+      font-weight: 700;
+      box-shadow: 0 6px 14px rgba(0,0,0,0.22);
+    }
+    .mock-screen { display: none; flex-direction: column; gap: 10px; }
+    .mock-screen.active { display: flex; }
+
+    /* Option 1 Phone Theme: Verdant Editorial */
+    .theme-opt1 {
+      background: #FAF9F5;
+      color: #102018;
+      font-family: 'Manrope', sans-serif;
+    }
+    .theme-opt1 .m-card {
+      background: #FFFFFF;
+      border: 1px solid #E2E7E3;
+      border-radius: 16px;
+      padding: 12px;
+    }
+    .theme-opt1 .m-hero {
+      background: #064E3B;
+      color: #FFFFFF;
+      border-radius: 18px;
+      padding: 14px;
+    }
+    .theme-opt1 .m-serif { font-family: 'Fraunces', serif; }
+    .theme-opt1 .phone-nav { background: #FFFFFF; color: #52665C; }
+    .theme-opt1 .phone-nav .is-active { color: #047857; }
+    .theme-opt1 .fab-mini { background: #047857; color: #FFFFFF; }
+
+    /* Option 2 Phone Theme: Pulse Bento */
+    .theme-opt2 {
+      background: #0B1117;
+      color: #F0F6FC;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+    }
+    .theme-opt2 .m-card {
+      background: #141D26;
+      border: 1px solid #243242;
+      border-radius: 16px;
+      padding: 12px;
+    }
+    .theme-opt2 .m-hero {
+      background: linear-gradient(135deg, #0D2A24 0%, #102333 100%);
+      border: 1px solid #1E4D40;
+      color: #F0F6FC;
+      border-radius: 18px;
+      padding: 14px;
+    }
+    .theme-opt2 .m-disp { font-family: 'Bricolage Grotesque', sans-serif; }
+    .theme-opt2 .phone-nav { background: #101820; border-top-color: #1F2D3A; color: #7D91A6; }
+    .theme-opt2 .phone-nav .is-active { color: #34D399; }
+    .theme-opt2 .fab-mini { background: #10B981; color: #041A12; }
+
+    /* Option 3 Phone Theme: Karya Warmth */
+    .theme-opt3 {
+      background: #FDFBF7;
+      color: #1F1A17;
+      font-family: 'Nunito Sans', sans-serif;
+    }
+    .theme-opt3 .m-card {
+      background: #FFFFFF;
+      border: 1.5px solid #EAE0D2;
+      border-radius: 18px;
+      padding: 12px;
+    }
+    .theme-opt3 .m-hero {
+      background: #0F5132;
+      color: #FFFDF9;
+      border-radius: 20px;
+      padding: 14px;
+    }
+    .theme-opt3 .m-disp { font-family: 'Outfit', sans-serif; }
+    .theme-opt3 .phone-nav { background: #FFFFFF; border-top-color: #EAE0D2; color: #6E6259; }
+    .theme-opt3 .phone-nav .is-active { color: #C2410C; }
+    .theme-opt3 .fab-mini { background: #C2410C; color: #FFFFFF; }
+
+    /* Micro mockup helpers */
+    .m-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .m-lbl { font-size: 0.68rem; opacity: 0.78; font-weight: 600; }
+    .m-val { font-size: 1.25rem; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+    .m-chip {
+      display: inline-flex; align-items: center; gap: 4px;
+      font-size: 0.65rem; font-weight: 700; padding: 3px 8px; border-radius: 999px;
+    }
+    .m-bar-track { height: 7px; border-radius: 999px; background: rgba(128,128,128,0.2); overflow: hidden; margin-top: 6px; }
+    .m-bar-fill { height: 100%; border-radius: 999px; }
+    .m-tx { display: flex; justify-content: space-between; align-items: center; padding: 7px 0; border-bottom: 1px solid rgba(128,128,128,0.14); font-size: 0.74rem; }
+    .m-tx:last-child { border-bottom: none; padding-bottom: 0; }
+    .m-keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; }
+    .m-key {
+      text-align: center; padding: 8px 4px; border-radius: 10px; font-weight: 700; font-size: 0.82rem;
+      background: rgba(128,128,128,0.12);
+    }
+
+    /* Pros & Cons */
+    .pros-cons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 20px; }
+    .pc-box { border-radius: var(--radius-md); padding: 20px; border: 1px solid var(--line); }
+    .pc-box.pros { background: #F0FDF7; border-color: #BBF7D0; }
+    .pc-box.cons { background: #FEF2F2; border-color: #FECACA; }
+    .pc-box h4 { font-size: 0.92rem; margin-bottom: 10px; }
+    .pc-box ul { margin: 0; padding-left: 18px; font-size: 0.88rem; color: var(--ink-2); }
+    .pc-box li { margin-bottom: 6px; }
+
+    /* Roadmap */
+    .roadmap {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .phase-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-top: 4px solid var(--accent);
+      border-radius: var(--radius-md);
+      padding: 20px;
+    }
+    .phase-card.p0 { border-top-color: var(--danger); }
+    .phase-card.p1 { border-top-color: var(--brass); }
+    .phase-card.p2 { border-top-color: var(--accent); }
+    .phase-card.p3 { border-top-color: var(--info); }
+    .phase-tag {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--ink-3);
+      text-transform: uppercase;
+      margin-bottom: 6px;
+      display: block;
+    }
+    .phase-card h3 { font-size: 1rem; margin-bottom: 10px; }
+    .phase-card ul { margin: 0; padding-left: 17px; font-size: 0.84rem; color: var(--ink-2); }
+    .phase-card li { margin-bottom: 6px; }
+
+    /* List Styling */
+    .clean-list { margin: 0; padding-left: 18px; font-size: 0.9rem; color: var(--ink-2); }
+    .clean-list li { margin-bottom: 7px; }
+
+    /* Footer */
+    footer {
+      padding: 40px 0 56px;
+      color: var(--ink-3);
+      font-size: 0.84rem;
+    }
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+
+    /* Responsive Breakpoints */
+    @media (max-width: 1024px) {
+      .hero-grid, .opt-hero { grid-template-columns: 1fr; }
+      .roadmap { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 768px) {
+      .wrap { padding: 0 16px; }
+      .hero { padding: 40px 0 32px; }
+      section.block { padding: 44px 0; }
+      .grid-2, .grid-3, .pain-grid, .option-switcher, .pros-cons, .roadmap {
+        grid-template-columns: 1fr;
+      }
+      .kpi-grid { grid-template-columns: 1fr 1fr; }
+      .topbar-inner { flex-direction: column; align-items: flex-start; padding: 10px 0; gap: 8px; }
+      .nav-links { width: 100%; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+    }
+    @media print {
+      .topbar, .filter-row, .option-switcher, .screen-pills { display: none !important; }
+      .option-panel { display: block !important; page-break-before: always; }
+      body { background: #fff; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Navigation -->
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a class="brand" href="#top">
+        <span class="brand-mark">T</span>
+        <span>TabungIn · UI/UX Architecture Dossier</span>
+      </a>
+      <nav class="nav-links" aria-label="Navigasi dokumen">
+        <a href="#audit">Audit Sistem</a>
+        <a href="#a11y">Aksesibilitas</a>
+        <a href="#perf">Kinerja UI</a>
+        <a href="#pain">Titik Pain</a>
+        <a href="#redesign">3 Opsi Redesign</a>
+        <a href="#compare">Perbandingan</a>
+        <a href="#roadmap">Implementasi &amp; QA</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- HERO -->
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div>
+          <span class="eyebrow">Senior Software Engineer &amp; Principal UI/UX Audit</span>
+          <h1>Analisis Mendalam &amp; <em>3 Konsep Redesign</em> Aplikasi TabungIn</h1>
+          <p class="hero-lead">
+            Evaluasi komprehensif berbasis inspeksi langsung pada kode sumber <code>TabungIn</code> (Expo ~55 · React Native 0.83 · React Navigation v7 · Zustand · Reanimated 4 · SQLite + Supabase), mencakup 28 layar, 10 store, sistem desain, aksesibilitas WCAG 2.1 AA, serta arsitektur performa UI.
+          </p>
+          <div class="meta-strip">
+            <span class="meta-pill">28 Layar Diaudit</span>
+            <span class="meta-pill">4 Blocker P0 Ditemukan</span>
+            <span class="meta-pill">7 Gagal Kontras WCAG AA</span>
+            <span class="meta-pill">3 Opsi Redesign Interaktif</span>
+          </div>
+        </div>
+
+        <aside class="hero-board" aria-label="Ringkasan Skor Kesehatan UI/UX Saat Ini">
+          <div class="hero-board-head">
+            <span>Baseline Audit Snapshot</span>
+            <span style="color:#6EE7B7;">v1.0.0 · Android/iOS</span>
+          </div>
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-val bad">2.69:1</div>
+              <div class="kpi-label">Kontras Primary <code>#0EAD69</code> vs Putih (Standar AA: 4.5:1)</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-val bad">4 P0</div>
+              <div class="kpi-label">Bug Kritis Navigasi, Handoff Data &amp; Grafik Sparkline</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-val warn">2–5 Tap</div>
+              <div class="kpi-label">Rentang Langkah Tugas Inti (Transaksi Berulang: 4+ tap)</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-val warn">100%</div>
+              <div class="kpi-label">Layar Re-create <code>StyleSheet</code> tiap render via <code>useTheme()</code></div>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- SECTION 1: SYSTEM AUDIT -->
+    <section id="audit" class="block">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <span class="section-num">01 · Evaluasi Sistem Eksisting</span>
+            <h2>Alur Pengguna, Hierarki Informasi &amp; Konsistensi Desain</h2>
+            <p class="section-desc">
+              TabungIn sudah memiliki fondasi fitur yang kuat (Bento Dashboard, CommandBar natural-language, OCR struk lokal via ML Kit, multi-profil, dan dompet bersama QR). Namun, evolusi iteratif menyisakan inkonsistensi navigasi, token desain, dan kebocoran alur.
+            </p>
+          </div>
+        </div>
+
+        <div class="grid-3" style="margin-bottom:24px;">
+          <article class="card">
+            <h3>Arsitektur Navigasi &amp; Alur</h3>
+            <ul class="clean-list">
+              <li><strong>Bug Indeks Tab Bar (P0):</strong> <code>TabNavigator.tsx:236-274</code> memotong array <code>routes.slice(splitIndex)</code> sehingga indeks lokal <code>0,1</code> dibandingkan ke <code>state.index</code>. Tab <em>Target</em> dan <em>Laporan</em> salah sorot dan terblokir saat diketuk.</li>
+              <li><strong>Settings Tanpa Tombol Kembali:</strong> <code>SettingsScreen.tsx:221</code> dipindah ke root stack tanpa <code>showBack</code>, sedangkan <code>TransactionListScreen.tsx:111</code> (root tab) justru menampilkan tombol Back.</li>
+              <li><strong>ContextSheet Terisolasi:</strong> Akses Dompet, Setelan, Notifikasi, dan Ganti Profil hanya tersedia di Beranda (<code>DashboardScreen.tsx:155</code>).</li>
+              <li><strong>Onboarding Berulang:</strong> Logout selalu mengembalikan pengguna ke 5 slide onboarding (tanpa flag <code>hasSeenOnboarding</code>).</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <h3>Hierarki Informasi &amp; Tata Letak</h3>
+            <ul class="clean-list">
+              <li><strong>Sparkline Menyesatkan (P0):</strong> <code>DashboardScreen.tsx:249</code> memberi <code>recentTransactions</code> (dibatasi 5 item oleh <code>useTransactionStore.ts:127</code>) ke grafik <code>7H/30H/90H</code>.</li>
+              <li><strong>Viewport Daftar Transaksi Sempit:</strong> <code>FilterBar</code> + <code>summaryStrip</code> statis di luar <code>SectionList</code> (<code>TransactionListScreen.tsx:121</code>) menyita ~300dp layar 360dp.</li>
+              <li><strong>Budget Form Selalu Terbuka:</strong> <code>BudgetScreen.tsx:160</code> menampilkan form "Budget baru" (~320px) di atas daftar dan mengabaikan kategori kustom.</li>
+              <li><strong>Grafik Laporan Tanpa Konteks:</strong> <code>ReportScreen.tsx:277</code> tidak memiliki legenda, label sumbu, maupun tooltip ketuk.</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <h3>Konsistensi Visual &amp; Token</h3>
+            <ul class="clean-list">
+              <li><strong>Ikon Arah Bertolak Belakang:</strong> <code>QuickAddSheet.tsx:191</code> memakai panah bawah untuk pemasukan &amp; atas untuk pengeluaran; <code>AddTransactionScreen.tsx:54</code> dan <code>ReportScreen.tsx:190</code> memakai arah sebaliknya.</li>
+              <li><strong>Border Oranye di Tab Bar Hijau:</strong> <code>TabNavigator.tsx:354</code> memakai <code>energeticBorder</code> (amber) di atas identitas hijau <code>#0EAD69</code>.</li>
+              <li><strong>Skala Teks Beku:</strong> <code>typography.ts:29</code> memutasi variabel global saat render; komponen dengan <code>StyleSheet.create</code> di module scope (<code>QuickAddSheet</code>, <code>HeroBentoTile</code>) tidak pernah merespons setelan <em>Ukuran teks</em>.</li>
+              <li><strong>Campuran Bahasa:</strong> Label mentah <code>'today'/'week'/'month'</code> dan <code>'BANK'/'E-WALLET'</code> tampil di UI Bahasa Indonesia.</li>
+            </ul>
+          </article>
+        </div>
+
+        <!-- User Journey Tap Count Table -->
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Alur Tugas Utama</th>
+                <th>Langkah &amp; Tap Saat Ini</th>
+                <th>Titik Hambatan (Friction)</th>
+                <th>Target Redesign</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Catat Cepat (CommandBar)</strong></td>
+                <td class="mono">2 tap + ketik</td>
+                <td>Hanya di Beranda; Android <code>KeyboardAvoidingView</code> nonaktif (<code>behavior=undefined</code>).</td>
+                <td>Universal + keyboard-safe Android/iOS</td>
+              </tr>
+              <tr>
+                <td><strong>Catat via FAB <code>[+]</code></strong></td>
+                <td class="mono">3 tap + digit</td>
+                <td>Tidak ada pilih dompet; Backspace hapus semua digit; ganti tipe tidak reset kategori; "Lanjutan" membuang input.</td>
+                <td><strong>2 tap</strong>, pilih dompet, 1-digit backspace, handoff penuh</td>
+              </tr>
+              <tr>
+                <td><strong>Scan Struk OCR</strong></td>
+                <td class="mono">3–4 tap</td>
+                <td>Simpan langsung selalu pakai <code>wallets[0]</code> tanpa cek <code>is_default</code> atau dompet kosong.</td>
+                <td><strong>2 tap</strong> dengan pratinjau dompet &amp; validasi confidence</td>
+              </tr>
+              <tr>
+                <td><strong>Kelola Anggaran</strong></td>
+                <td class="mono">2 tap (salah mendarat)</td>
+                <td>Ketuk <code>BudgetRingBentoTile</code> mendarat di segmen <em>Tabungan</em>, bukan <em>Anggaran</em>.</td>
+                <td><strong>1 tap</strong> deep-link langsung ke segmen Anggaran</td>
+              </tr>
+              <tr>
+                <td><strong>Transaksi Berulang</strong></td>
+                <td class="mono">4 tap + gulir</td>
+                <td>Terkubur di Setelan → Data &amp; otomasi; tidak ada pintu masuk dari tab Transaksi.</td>
+                <td><strong>2 tap</strong> dari header tab Transaksi</td>
+              </tr>
+              <tr>
+                <td><strong>Ekspor Data (CSV/PDF)</strong></td>
+                <td class="mono">1 tap (PDF) / 5 tap (CSV)</td>
+                <td>Ekspor terpecah (PDF di Laporan tanpa error handling, CSV/JSON di Setelan).</td>
+                <td><strong>2 tap</strong> terpusat di Export Sheet dari tab Laporan</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 2: ACCESSIBILITY -->
+    <section id="a11y" class="block">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <span class="section-num">02 · Audit Aksesibilitas (WCAG 2.1 AA)</span>
+            <h2>Kontras Warna, Target Sentuh &amp; Teknologi Bantu</h2>
+            <p class="section-desc">
+              Audit matematis pada token <code>src/constants/colors.ts</code> menunjukkan bahwa warna merek hijau cerah dan warna status gagal memenuhi rasio kontras minimum teks normal (4.5:1) di mode terang.
+            </p>
+          </div>
+        </div>
+
+        <div class="table-wrap" style="margin-bottom:24px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Pasangan Warna Saat Ini</th>
+                <th>Token</th>
+                <th>Rasio</th>
+                <th>WCAG AA</th>
+                <th>Lokasi &amp; Dampak</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><span class="pair-chip" style="background:#0EAD69;color:#FFFFFF;">#FFFFFF / #0EAD69</span></td>
+                <td><code>textInverse / primary</code></td>
+                <td class="mono"><strong>2.69:1</strong></td>
+                <td><span class="badge badge-fail">FAIL</span></td>
+                <td>Tombol utama (<code>Button.tsx:167</code>), FAB, tab aktif Sparkline</td>
+              </tr>
+              <tr>
+                <td><span class="pair-chip" style="background:#FF9F1C;color:#FFFFFF;">#FFFFFF / #FF9F1C</span></td>
+                <td><code>textInverse / warning</code></td>
+                <td class="mono"><strong>2.05:1</strong></td>
+                <td><span class="badge badge-fail">FAIL</span></td>
+                <td>Kartu peringatan (<code>ReportScreen.tsx:194</code>, <code>BudgetScreen.tsx:151</code>)</td>
+              </tr>
+              <tr>
+                <td><span class="pair-chip" style="background:#FFFFFF;color:#18A957;">#18A957 / #FFFFFF</span></td>
+                <td><code>success / surface</code></td>
+                <td class="mono"><strong>2.81:1</strong></td>
+                <td><span class="badge badge-fail">FAIL</span></td>
+                <td>Nominal pemasukan di Laporan &amp; Daftar Transaksi</td>
+              </tr>
+              <tr>
+                <td><span class="pair-chip" style="background:#FFFFFF;color:#E5533D;">#E5533D / #FFFFFF</span></td>
+                <td><code>danger / surface</code></td>
+                <td class="mono"><strong>3.72:1</strong></td>
+                <td><span class="badge badge-fail">FAIL</span></td>
+                <td>Nominal pengeluaran, pesan error formulir, tombol hapus</td>
+              </tr>
+              <tr>
+                <td><span class="pair-chip" style="background:#FFFFFF;color:#72867B;">#72867B / #FFFFFF</span></td>
+                <td><code>textTertiary / surface</code></td>
+                <td class="mono"><strong>3.89:1</strong></td>
+                <td><span class="badge badge-fail">FAIL</span></td>
+                <td>Caption 11–12px, subtitle, petunjuk CommandBar</td>
+              </tr>
+              <tr>
+                <td><span class="pair-chip" style="background:#FFFFFF;color:#9EB1A7;">#9EB1A7 / #FFFFFF</span></td>
+                <td><code>textDisabled / surface</code></td>
+                <td class="mono"><strong>2.26:1</strong></td>
+                <td><span class="badge badge-fail">FAIL</span></td>
+                <td>Placeholder input &amp; footer versi di ContextSheet</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="grid-3">
+          <div class="card card-muted">
+            <h3>Target Sentuh &lt; 44×44dp</h3>
+            <ul class="clean-list">
+              <li>Tab Sparkline <code>7H/30H/90H</code>: <strong>40×28dp</strong> tanpa <code>hitSlop</code>.</li>
+              <li>Chip saran CommandBar: <strong>32dp</strong>; input CommandBar: <strong>28dp</strong>.</li>
+              <li>Chip filter periode: <strong>~34dp</strong>; chip QuickAdd &amp; ContextSheet: <strong>36dp</strong>.</li>
+              <li>Avatar Beranda (<strong>40×40dp</strong>) &amp; tautan <em>Lupa password</em> (<strong>~32dp</strong>).</li>
+            </ul>
+          </div>
+          <div class="card card-muted">
+            <h3>Screen Reader &amp; Makna Non-Warna</h3>
+            <ul class="clean-list">
+              <li><code>TransactionListScreen.tsx:155</code> &amp; <code>ReportScreen.tsx:185</code> menampilkan angka neto tanpa tanda <code>+</code>/<code>-</code> (melanggar WCAG 1.4.1).</li>
+              <li>Label aksesibilitas hilang di tombol <em>Lewati</em> Onboarding, checkbox Login, kartu Profil/Dompet, input FilterBar, dan grafik batang Laporan.</li>
+            </ul>
+          </div>
+          <div class="card card-muted">
+            <h3>Motion &amp; Skala Font</h3>
+            <ul class="clean-list">
+              <li><code>src/motion/index.ts:126</code> salah membaca event <code>reduceMotionChanged</code> (mengharap objek, padahal RN mengirim boolean).</li>
+              <li>Konflik ganda: <code>App.tsx</code> mematikan <code>allowFontScaling</code>, sementara <code>HeroBentoTile</code> &amp; <code>CommandBar</code> mengalikan <code>textScale</code> di atas skala OS.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 3: PERFORMANCE METRICS -->
+    <section id="perf" class="block">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <span class="section-num">03 · Metrik Kinerja Antarmuka &amp; Teknis</span>
+            <h2>Hambatan Render, Virtualisasi Daftar &amp; Umpan Balik Sinkronisasi</h2>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3>1. Churn <code>StyleSheet.create</code> di <code>useTheme()</code></h3>
+            <p>
+              <code>src/store/useThemeStore.ts:128-252</code> berlangganan ke seluruh <code>useThemeStore</code> dan <code>useProfileStore</code>, memanggil efek samping di dalam render, dan membuat objek <code>colors</code>, <code>gradients</code>, dan <code>shadow</code> baru pada setiap render tanpa <code>useMemo</code>.
+            </p>
+            <p style="margin-bottom:0;">
+              <strong>Dampak:</strong> Pola <code>useMemo(() =&gt; getStyles(colors), [colors])</code> di 20+ layar selalu gagal cache, memicu alokasi memori &amp; komputasi gaya berulang di setiap frame interaksi.
+            </p>
+          </div>
+
+          <div class="card">
+            <h3>2. Langganan Zustand Tanpa Selector</h3>
+            <p>
+              <code>TabNavigator.tsx:304</code> berlangganan penuh ke <code>useTransactionStore()</code> &amp; <code>useWalletStore()</code> hanya untuk mengambil fungsi <code>initRealtime</code>. <code>DashboardScreen.tsx:62-81</code> berlangganan penuh ke 6 store sekaligus.
+            </p>
+            <p style="margin-bottom:0;">
+              <strong>Dampak:</strong> Setiap penambahan 1 transaksi memicu re-render berantai pada seluruh tree TabNavigator dan semua tile Beranda.
+            </p>
+          </div>
+
+          <div class="card">
+            <h3>3. Daftar Tanpa Virtualisasi &amp; Bug Worklet</h3>
+            <p>
+              <code>SavingListScreen</code>, <code>DebtListScreen</code>, <code>BudgetScreen</code>, dan <code>RecurringTransactionScreen</code> memakai <code>ScrollView + .map()</code> alih-alih <code>FlatList</code>. <code>TransactionItem</code> tidak dibungkus <code>React.memo</code> dan dibungkus animasi layout di setiap baris.
+            </p>
+            <p style="margin-bottom:0;">
+              <strong>Worklet Risk:</strong> <code>src/motion/index.ts:160</code> memutasi <code>running.current</code> langsung di callback UI thread tanpa <code>runOnJS</code>.
+            </p>
+          </div>
+
+          <div class="card">
+            <h3>4. Nol Umpan Balik Offline &amp; Sinkronisasi</h3>
+            <p>
+              <code>useTransactionStore.ts:138-148</code> menjalankan 5 query SQLite secara berurutan (bukan <code>Promise.all</code>), lalu memanggil <code>syncDatabase().catch(console.error)</code> secara diam-diam.
+            </p>
+            <p style="margin-bottom:0;">
+              <strong>Dampak UX:</strong> Pengguna multi-perangkat tidak mengetahui apakah data sedang disinkronkan, offline, atau gagal unggah ke Supabase.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 4: PAIN POINTS -->
+    <section id="pain" class="block">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <span class="section-num">04 · Peta Titik Pain Pengguna</span>
+            <h2>Daftar Prioritas Masalah Berbasis Bukti Kode</h2>
+            <p class="section-desc">Gunakan filter di bawah untuk meninjau temuan berdasarkan tingkat keparahan (P0 Blocker, P1 High, P2 Medium).</p>
+          </div>
+        </div>
+
+        <div class="filter-row" role="group" aria-label="Filter prioritas masalah">
+          <button class="filter-btn active" data-filter="all">Semua (10)</button>
+          <button class="filter-btn" data-filter="p0">P0 Blocker / Kritis (4)</button>
+          <button class="filter-btn" data-filter="p1">P1 High (3)</button>
+          <button class="filter-btn" data-filter="p2">P2 Medium (3)</button>
+        </div>
+
+        <div class="pain-grid" id="painGrid">
+          <article class="pain-card" data-sev="p0">
+            <div class="pain-top">
+              <span class="badge badge-p0">P0 · BLOCKER</span>
+              <span class="pain-loc mono">TabNavigator.tsx:236-274</span>
+            </div>
+            <div class="pain-title">Indeks Tab Bar Kanan Rusak — Memblokir Navigasi Target &amp; Laporan</div>
+            <p class="pain-body"><code>routes.slice(splitIndex).map(renderTab)</code> mengulang indeks dari 0, menyebabkan tab Target aktif bersamaan dengan Beranda dan tidak bisa diketuk.</p>
+          </article>
+
+          <article class="pain-card" data-sev="p0">
+            <div class="pain-top">
+              <span class="badge badge-p0">P0 · BLOCKER</span>
+              <span class="pain-loc mono">SettingsScreen.tsx:221</span>
+            </div>
+            <div class="pain-title">Layar Setelan Tidak Memiliki Tombol Kembali</div>
+            <p class="pain-body">Setelah dipindah ke Root Stack, <code>AppScreenHeader</code> tidak menyertakan <code>showBack</code> sehingga pengguna tanpa navigasi gestur terjebak di Setelan.</p>
+          </article>
+
+          <article class="pain-card" data-sev="p0">
+            <div class="pain-top">
+              <span class="badge badge-p0">P0 · KRITIS</span>
+              <span class="pain-loc mono">AddTransactionScreen.tsx:83-86</span>
+            </div>
+            <div class="pain-title">Tombol "Lanjutan" Membuang Seluruh Input Pengguna</div>
+            <p class="pain-body">Parameter <code>amount</code>, <code>category</code>, dan <code>note</code> dari QuickAddSheet atau CommandBar diabaikan saat membuka form transaksi lengkap.</p>
+          </article>
+
+          <article class="pain-card" data-sev="p0">
+            <div class="pain-top">
+              <span class="badge badge-p0">P0 · KRITIS</span>
+              <span class="pain-loc mono">DashboardScreen.tsx:249</span>
+            </div>
+            <div class="pain-title">Grafik Arus Kas 30H/90H Hanya Menghitung 5 Transaksi Terakhir</div>
+            <p class="pain-body"><code>SparklineBentoTile</code> menerima <code>recentTransactions</code> (limit 5), menghasilkan angka tren bulanan/kuartalan yang tidak akurat.</p>
+          </article>
+
+          <article class="pain-card" data-sev="p1">
+            <div class="pain-top">
+              <span class="badge badge-p1">P1 · HIGH</span>
+              <span class="pain-loc mono">QuickAddSheet.tsx:110,178,279</span>
+            </div>
+            <div class="pain-title">Friksi QuickAdd: Backspace Hapus Total &amp; Tanpa Pilih Dompet</div>
+            <p class="pain-body">Tombol hapus menghapus seluruh nominal sekaligus, perpindahan jenis transaksi tidak mereset kategori, dan dompet selalu dipaksa ke <code>wallets[0]</code>.</p>
+          </article>
+
+          <article class="pain-card" data-sev="p1">
+            <div class="pain-top">
+              <span class="badge badge-p1">P1 · HIGH</span>
+              <span class="pain-loc mono">useThemeStore.ts:128-252</span>
+            </div>
+            <div class="pain-title">Churn Re-render &amp; Kegagalan Kontras WCAG AA</div>
+            <p class="pain-body">Objek tema dibuat ulang di tiap render, sementara kontras tombol utama (2.69:1) dan kartu peringatan (2.05:1) jauh di bawah standar 4.5:1.</p>
+          </article>
+
+          <article class="pain-card" data-sev="p1">
+            <div class="pain-top">
+              <span class="badge badge-p1">P1 · HIGH</span>
+              <span class="pain-loc mono">motion/index.ts:126,160</span>
+            </div>
+            <div class="pain-title">Listener Reduced-Motion OS Rusak &amp; Mutasi Ref di Worklet</div>
+            <p class="pain-body">Preferensi pengurangan gerak dari sistem operasi terabaikan saat berubah live, dan <code>useShake()</code> berisiko macet setelah panggilan pertama.</p>
+          </article>
+
+          <article class="pain-card" data-sev="p2">
+            <div class="pain-top">
+              <span class="badge badge-p2">P2 · MEDIUM</span>
+              <span class="pain-loc mono">TransactionListScreen.tsx:111-163</span>
+            </div>
+            <div class="pain-title">Header Transaksi Terlalu Tinggi &amp; Label Bahasa Inggris Mentah</div>
+            <p class="pain-body">300dp area statis di atas daftar mempersempit ruang baca; label <code>'today'/'week'/'month'</code> tampil mentah dan ada tombol Back palsu di root tab.</p>
+          </article>
+
+          <article class="pain-card" data-sev="p2">
+            <div class="pain-top">
+              <span class="badge badge-p2">P2 · MEDIUM</span>
+              <span class="pain-loc mono">DashboardScreen.tsx:259 · BudgetScreen.tsx:160</span>
+            </div>
+            <div class="pain-title">Deep-Link Anggaran Salah Tujuan &amp; Form Budget Memakan Ruang</div>
+            <p class="pain-body">Mengetuk ring anggaran membuka Tabungan; layar Anggaran selalu membuka form tambah dan tidak memuat kategori kustom pengguna.</p>
+          </article>
+
+          <article class="pain-card" data-sev="p2">
+            <div class="pain-top">
+              <span class="badge badge-p2">P2 · MEDIUM</span>
+              <span class="pain-loc mono">useTransactionStore.ts:146 · ReportScreen.tsx:141</span>
+            </div>
+            <div class="pain-title">Status Sinkronisasi Tidak Terlihat &amp; Ekspor PDF Tanpa Error Handling</div>
+            <p class="pain-body">Tidak ada indikator offline/sync di UI; kegagalan ekspor PDF di Laporan gagal secara diam-diam tanpa pesan atau tombol coba lagi.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 5: 3 REDESIGN CONCEPTS -->
+    <section id="redesign" class="block">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <span class="section-num">05 · Eksplorasi Konsep Redesign</span>
+            <h2>3 Opsi Konsep Redesign Antarmuka TabungIn</h2>
+            <p class="section-desc">
+              Setiap opsi menyelesaikan seluruh temuan P0–P2 dan memenuhi standar WCAG 2.1 AA, namun menawarkan pendekatan estetika, kepadatan informasi, dan model interaksi yang berbeda. Klik tab opsi dan tombol layar di dalam mockup ponsel untuk berinteraksi.
+            </p>
+          </div>
+        </div>
+
+        <!-- Switcher -->
+        <div class="option-switcher" role="tablist" aria-label="Pilih opsi konsep redesign">
+          <button class="opt-tab active" role="tab" aria-selected="true" data-opt="opt1">
+            <span class="opt-tag">Opsi 01 · Editorial Clarity</span>
+            <span class="opt-name">Verdant Editorial</span>
+            <span class="opt-sub">Ketenangan finansial, tipografi angka presisi, kontras WCAG AAA/AA+</span>
+          </button>
+          <button class="opt-tab" role="tab" aria-selected="false" data-opt="opt2">
+            <span class="opt-tag">Opsi 02 · Adaptive Power-UI</span>
+            <span class="opt-name">Pulse Bento</span>
+            <span class="opt-sub">Kecepatan interaksi &lt; 2 detik, dark-first, command palette universal</span>
+          </button>
+          <button class="opt-tab" role="tab" aria-selected="false" data-opt="opt3">
+            <span class="opt-tag">Opsi 03 · Inclusive Habit</span>
+            <span class="opt-name">Karya Warmth</span>
+            <span class="opt-sub">Ramah pemula &amp; keluarga, target sentuh ≥ 48dp, panduan kebiasaan</span>
+          </button>
+        </div>
+
+        <!-- ==================== OPTION 1 ==================== -->
+        <div class="option-panel active" id="panel-opt1" role="tabpanel">
+          <div class="opt-hero">
+            <div style="display:flex;flex-direction:column;gap:20px;">
+              <div class="card">
+                <span class="badge badge-pass" style="margin-bottom:10px;">Rekomendasi Utama · Keseimbangan Terbaik</span>
+                <h3 style="font-family:var(--font-display);font-size:1.55rem;margin-bottom:8px;">Opsi 1: Verdant Editorial (Refined Financial Clarity)</h3>
+                <p>
+                  Mengubah TabungIn dari tampilan "neon-mint padat" menjadi pengalaman manajemen kekayaan personal yang tenang, jernih, dan terpercaya—terinspirasi dari private banking modern dan desain editorial. Mengurangi kebisingan visual (hilangkan border amber, gradient berlapis, dan shadow berat), lalu memusatkan perhatian penuh pada <strong>kejelasan saldo, arus kas bersih, dan keputusan harian</strong>.
+                </p>
+                <p style="margin-bottom:0;">
+                  <strong>Persona Utama:</strong> Profesional muda &amp; pencatat keuangan disiplin (22–40 tahun) yang menginginkan angka mudah dipindai dalam 1 detik tanpa kelelahan mata.
+                </p>
+              </div>
+
+              <div class="card">
+                <h3>Skema Warna (Semua Pasangan Teks ≥ 4.5:1 WCAG AA)</h3>
+                <div class="swatch-grid">
+                  <div class="swatch">
+                    <div class="swatch-color" style="background:#047857;color:#FFFFFF;">5.48:1 AA</div>
+                    <div class="swatch-meta"><strong>Emerald Deep</strong><span>#047857 · Primary</span></div>
+                  </div>
+                  <div class="swatch">
+                    <div class="swatch-color" style="background:#064E3B;color:#FFFFFF;">9.36:1 AAA</div>
+                    <div class="swatch-meta"><strong>Pine Ink</strong><span>#064E3B · Hero Card</span></div>
+                  </div>
+                  <div class="swatch">
+                    <div class="swatch-color" style="background:#FAF9F5;color:#102018;">15.8:1 AAA</div>
+                    <div class="swatch-meta"><strong>Warm Alabaster</strong><span>#FAF9F5 · Canvas</span></div>
+                  </div>
+                  <div class="swatch">
+                    <div class="swatch-color" style="background:#B45309;color:#FFFFFF;">5.02:1 AA</div>
+                    <div class="swatch-meta"><strong>Ochre Alert</strong><span>#B45309 · Warning</span></div>
+                  </div>
+                  <div class="swatch">
+                    <div class="swatch-color" style="background:#B91C1C;color:#FFFFFF;">6.47:1 AA</div>
+                    <div class="swatch-meta"><strong>Crimson</strong><span>#B91C1C · Expense</span></div>
+                  </div>
+                </div>
+                <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line);">
+                  <h4 style="font-size:0.9rem;margin-bottom:6px;">Sistem Tipografi &amp; Skala</h4>
+                  <p style="font-size:0.86rem;margin:0;">
+                    <strong>Display/Hero:</strong> <code>Fraunces SemiBold</code> (28–32sp, editorial authority) ·
+                    <strong>UI &amp; Body:</strong> <code>Manrope 500/600/700</code> (14–16sp, x-height tinggi) ·
+                    <strong>Angka Keuangan:</strong> <code>JetBrains Mono</code> / <code>tabular-nums</code> wajib agar koma dan ribuan sejajar vertikal di seluruh daftar &amp; laporan.
+                  </p>
+                </div>
+              </div>
+
+              <div class="card">
+                <h3>Perbaikan Alur Pengguna Spesifik</h3>
+                <ul class="clean-list">
+                  <li><strong>Header Global Konsisten:</strong> Avatar profil + indikator status sinkronisasi (<code>Tersinkron</code> / <code>Offline</code>) hadir di semua 4 tab sehingga Dompet &amp; Setelan selalu 1 tap jauhnya.</li>
+                  <li><strong>Collapsible Header di Transaksi:</strong> <code>FilterBar</code> dan ringkasan neto masuk ke <code>ListHeaderComponent</code> dengan chip filter horizontal ringkas — menambah <strong>+180dp</strong> ruang baca daftar.</li>
+                  <li><strong>QuickAddSheet 2-Step Presisi:</strong> Pemilih dompet eksplisit di baris atas, backspace hapus 1 digit (long-press hapus semua), reset kategori otomatis saat ganti tipe, dan handoff penuh ke <code>AddTransactionScreen</code>.</li>
+                  <li><strong>Deep-Link Segmen Target:</strong> Mengetuk ring anggaran di Beranda langsung membuka <code>TargetsScreen</code> dengan parameter <code>initialSegment: 'budget'</code>; form tambah anggaran pindah ke Bottom Sheet.</li>
+                </ul>
+              </div>
+            </div>
+
+            <!-- Interactive Phone Mockup Option 1 -->
+            <div class="mockup-stage">
+              <div class="screen-pills" data-phone="phone1">
+                <button class="screen-pill active" data-screen="home">Beranda</button>
+                <button class="screen-pill" data-screen="tx">Transaksi</button>
+                <button class="screen-pill" data-screen="target">Target</button>
+                <button class="screen-pill" data-screen="add">Catat Cepat</button>
+              </div>
+              <div class="phone-frame theme-opt1" id="phone1">
+                <div class="phone-status">
+                  <span>09:41</span>
+                  <span style="color:#047857;">● Tersinkron</span>
+                </div>
+                <div class="phone-body">
+                  <!-- Home -->
+                  <div class="mock-screen active" data-screen="home">
+                    <div class="m-row">
+                      <div>
+                        <div class="m-lbl">Profil Pribadi · 3 Dompet</div>
+                        <div class="m-serif" style="font-size:1.08rem;font-weight:600;">Selamat pagi, Railan</div>
+                      </div>
+                      <div style="width:36px;height:36px;border-radius:999px;background:#E6F6EF;color:#064E3B;display:grid;place-items:center;font-weight:800;font-size:0.8rem;border:1px solid #A7F3D0;">RA</div>
+                    </div>
+                    <div class="m-hero">
+                      <div class="m-row">
+                        <span class="m-lbl" style="color:#A7F3D0;opacity:1;">TOTAL SALDO BERSIH</span>
+                        <span class="m-chip" style="background:rgba(255,255,255,0.16);color:#fff;">Semua Dompet ▾</span>
+                      </div>
+                      <div class="m-val" style="font-size:1.5rem;margin:6px 0 10px;">Rp 14.850.000</div>
+                      <div class="m-row" style="padding-top:8px;border-top:1px solid rgba(255,255,255,0.16);font-size:0.72rem;">
+                        <span>▲ +Rp 8.500.000</span>
+                        <span style="color:#FDE68A;">▼ -Rp 3.120.000</span>
+                      </div>
+                    </div>
+                    <div class="m-card">
+                      <div class="m-row" style="margin-bottom:6px;">
+                        <strong style="font-size:0.78rem;">Arus Kas 30 Hari (Penuh)</strong>
+                        <span class="m-chip" style="background:#E6F6EF;color:#065F46;">30H</span>
+                      </div>
+                      <svg viewBox="0 0 240 52" style="width:100%;height:46px;display:block;">
+                        <path d="M0,42 Q35,34 60,36 T120,22 T180,26 T240,10" fill="none" stroke="#047857" stroke-width="2.5" stroke-linecap="round"/>
+                        <circle cx="240" cy="10" r="3.5" fill="#047857"/>
+                      </svg>
+                      <div class="m-lbl">Neto +Rp 5.380.000 · Sumber: SQLite Aggregate</div>
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                      <div class="m-card">
+                        <div class="m-lbl">Anggaran Bulan Ini</div>
+                        <div style="font-weight:800;font-size:1rem;color:#B45309;margin-top:2px;">74% Terpakai</div>
+                        <div class="m-bar-track"><div class="m-bar-fill" style="width:74%;background:#B45309;"></div></div>
+                      </div>
+                      <div class="m-card">
+                        <div class="m-lbl">Dana Darurat</div>
+                        <div style="font-weight:800;font-size:1rem;color:#047857;margin-top:2px;">62% Tercapai</div>
+                        <div class="m-bar-track"><div class="m-bar-fill" style="width:62%;background:#047857;"></div></div>
+                      </div>
+                    </div>
+                    <div class="m-card">
+                      <div class="m-row" style="margin-bottom:4px;"><strong style="font-size:0.78rem;">Transaksi Terbaru</strong><span style="font-size:0.7rem;color:#047857;font-weight:700;">Lihat semua</span></div>
+                      <div class="m-tx"><div><strong>Kopi Kenangan</strong><div class="m-lbl">Makan · BCA</div></div><strong style="color:#B91C1C;" class="tnum">-Rp 28.000</strong></div>
+                      <div class="m-tx"><div><strong>Gaji Bulanan</strong><div class="m-lbl">Gaji · Mandiri</div></div><strong style="color:#047857;" class="tnum">+Rp 8.500.000</strong></div>
+                    </div>
+                  </div>
+                  <!-- Tx -->
+                  <div class="mock-screen" data-screen="tx">
+                    <div class="m-row">
+                      <strong class="m-serif" style="font-size:1.12rem;">Transaksi</strong>
+                      <span class="m-chip" style="background:#E6F6EF;color:#065F46;">↻ Berulang</span>
+                    </div>
+                    <div class="m-card" style="padding:8px 10px;">
+                      <div class="m-lbl">Cari catatan, kategori, atau dompet...</div>
+                    </div>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                      <span class="m-chip" style="background:#064E3B;color:#fff;">Bulan Ini</span>
+                      <span class="m-chip" style="background:#EFECE4;color:#3E4D46;">7 Hari</span>
+                      <span class="m-chip" style="background:#EFECE4;color:#3E4D46;">Hari Ini</span>
+                    </div>
+                    <div class="m-card">
+                      <div class="m-row"><span class="m-lbl">Arus Bersih Periode</span><strong style="color:#047857;" class="tnum">+Rp 5.380.000</strong></div>
+                    </div>
+                    <div class="m-card">
+                      <div class="m-lbl" style="margin-bottom:4px;">HARI INI · 6 DES</div>
+                      <div class="m-tx"><div><strong>Kopi Kenangan</strong><div class="m-lbl">Makan &amp; Minum · BCA</div></div><strong style="color:#B91C1C;" class="tnum">-Rp 28.000</strong></div>
+                      <div class="m-tx"><div><strong>Gojek Kantor</strong><div class="m-lbl">Transport · GoPay</div></div><strong style="color:#B91C1C;" class="tnum">-Rp 24.000</strong></div>
+                      <div class="m-tx"><div><strong>Refund Belanja</strong><div class="m-lbl">Lainnya · BCA</div></div><strong style="color:#047857;" class="tnum">+Rp 115.000</strong></div>
+                    </div>
+                  </div>
+                  <!-- Target -->
+                  <div class="mock-screen" data-screen="target">
+                    <div class="m-row">
+                      <strong class="m-serif" style="font-size:1.12rem;">Target &amp; Anggaran</strong>
+                      <span class="m-chip" style="background:#047857;color:#fff;">+ Tambah</span>
+                    </div>
+                    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:#EFECE4;padding:4px;border-radius:12px;font-size:0.72rem;font-weight:700;text-align:center;">
+                      <div style="background:#fff;padding:6px;border-radius:8px;color:#064E3B;">Anggaran</div>
+                      <div style="padding:6px;color:#52665C;">Tabungan</div>
+                      <div style="padding:6px;color:#52665C;">Utang</div>
+                    </div>
+                    <div class="m-card">
+                      <div class="m-row"><strong>Makan &amp; Minum</strong><span style="color:#B45309;font-weight:800;font-size:0.76rem;">82%</span></div>
+                      <div class="m-lbl tnum">Rp 1.640.000 / Rp 2.000.000</div>
+                      <div class="m-bar-track"><div class="m-bar-fill" style="width:82%;background:#B45309;"></div></div>
+                    </div>
+                    <div class="m-card">
+                      <div class="m-row"><strong>Transportasi</strong><span style="color:#047857;font-weight:800;font-size:0.76rem;">45%</span></div>
+                      <div class="m-lbl tnum">Rp 450.000 / Rp 1.000.000</div>
+                      <div class="m-bar-track"><div class="m-bar-fill" style="width:45%;background:#047857;"></div></div>
+                    </div>
+                    <div class="m-card">
+                      <div class="m-row"><strong>Kategori Kustom: Hobi</strong><span style="color:#047857;font-weight:800;font-size:0.76rem;">30%</span></div>
+                      <div class="m-lbl tnum">Rp 150.000 / Rp 500.000</div>
+                      <div class="m-bar-track"><div class="m-bar-fill" style="width:30%;background:#047857;"></div></div>
+                    </div>
+                  </div>
+                  <!-- Quick Add -->
+                  <div class="mock-screen" data-screen="add">
+                    <div class="m-row">
+                      <strong class="m-serif" style="font-size:1rem;">Catat Cepat</strong>
+                      <span class="m-chip" style="background:#E6F6EF;color:#065F46;">Dompet: BCA ▾</span>
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                      <div style="background:#FEE2E2;color:#B91C1C;text-align:center;padding:7px;border-radius:10px;font-size:0.74rem;font-weight:800;">▼ Pengeluaran</div>
+                      <div style="background:#EFECE4;color:#52665C;text-align:center;padding:7px;border-radius:10px;font-size:0.74rem;font-weight:700;">▲ Pemasukan</div>
+                    </div>
+                    <div class="m-card" style="text-align:right;">
+                      <div class="m-lbl">NOMINAL</div>
+                      <div class="m-val" style="font-size:1.55rem;color:#B91C1C;">Rp 45.000</div>
+                    </div>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                      <span class="m-chip" style="background:#064E3B;color:#fff;">Makan</span>
+                      <span class="m-chip" style="background:#EFECE4;color:#3E4D46;">Transport</span>
+                      <span class="m-chip" style="background:#EFECE4;color:#3E4D46;">Belanja</span>
+                      <span class="m-chip" style="background:#EFECE4;color:#3E4D46;">Tagihan</span>
+                    </div>
+                    <div class="m-keypad">
+                      <div class="m-key">1</div><div class="m-key">2</div><div class="m-key">3</div>
+                      <div class="m-key">4</div><div class="m-key">5</div><div class="m-key">6</div>
+                      <div class="m-key">7</div><div class="m-key">8</div><div class="m-key">9</div>
+                      <div class="m-key">000</div><div class="m-key">0</div><div class="m-key">⌫</div>
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1.6fr;gap:8px;margin-top:4px;">
+                      <div style="border:1px solid #047857;color:#047857;text-align:center;padding:9px;border-radius:12px;font-size:0.75rem;font-weight:700;">Scan / Detail</div>
+                      <div style="background:#047857;color:#fff;text-align:center;padding:9px;border-radius:12px;font-size:0.75rem;font-weight:700;">Simpan Transaksi</div>
+                    </div>
+                  </div>
+                </div>
+                <div class="phone-nav">
+                  <span class="is-active">Beranda</span>
+                  <span>Transaksi</span>
+                  <span class="fab-mini">+</span>
+                  <span>Target</span>
+                  <span>Laporan</span>
+                </div>
+              </div>
+              <span style="font-size:0.76rem;color:#9AB0A6;">Pratinjau Interaktif Opsi 1 · Klik tab layar di atas</span>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Fitur UI/UX Unggulan — Verdant Editorial</h3>
+            <div class="grid-3" style="margin-top:10px;">
+              <div><strong>Tabular Financial Ledger</strong><p style="font-size:0.85rem;margin:4px 0 0;">Seluruh angka nominal disejajarkan dengan tanda eksplisit <code>+</code>/<code>-</code> agar mudah dipindai tanpa bergantung warna.</p></div>
+              <div><strong>Sync Status Pill Global</strong><p style="font-size:0.85rem;margin:4px 0 0;">Status SQLite/Supabase (Tersinkron, Menunggu, Offline) tampil halus di header + tombol sinkron manual.</p></div>
+              <div><strong>Zero-Clutter Budget Sheet</strong><p style="font-size:0.85rem;margin:4px 0 0;">Form tambah anggaran pindah ke modal bottom sheet dan otomatis memuat kategori kustom dari store.</p></div>
+            </div>
+          </div>
+
+          <div class="pros-cons">
+            <div class="pc-box pros">
+              <h4>Kelebihan Opsi 1 (Verdant Editorial)</h4>
+              <ul>
+                <li>Tingkat keterbacaan &amp; kepercayaan finansial tertinggi (kontras rata-rata &gt; 5.4:1).</li>
+                <li>Upaya migrasi kode paling efisien karena tetap selaras dengan struktur 4 tab + Bento eksisting.</li>
+                <li>Ringan di perangkat Android menengah-bawah (minim efek blur/gradient berat).</li>
+              </ul>
+            </div>
+            <div class="pc-box cons">
+              <h4>Kekurangan Opsi 1</h4>
+              <ul>
+                <li>Nuansa editorial yang tenang terasa lebih formal bagi pengguna Gen-Z yang menyukai visual energik.</li>
+                <li>Kepadatan data di Beranda sedikit lebih rendah dibanding pendekatan power-user (Opsi 2).</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- ==================== OPTION 2 ==================== -->
+        <div class="option-panel" id="panel-opt2" role="tabpanel">
+          <div class="opt-hero">
+            <div style="display:flex;flex-direction:column;gap:20px;">
+              <div class="card">
+                <span class="badge badge-p2" style="margin-bottom:10px;">Tercepat · Power-User &amp; Command-First</span>
+                <h3 style="font-family:var(--font-display);font-size:1.55rem;margin-bottom:8px;">Opsi 2: Pulse Bento (Adaptive Command-First Fintech)</h3>
+                <p>
+                  Mengangkat kekuatan unik TabungIn—<strong>CommandBar bahasa alami</strong> dan <strong>Bento Grid</strong>—menjadi sistem operasi keuangan personal berkecepatan tinggi ala Linear &amp; Copilot Money. Dirancang <em>dark-first</em> dengan permukaan obsidian berlapis (dan mode terang adaptif yang tajam), meminimalkan perpindahan layar melalui widget bento interaktif dan Command Palette yang dapat dipanggil dari tab mana pun.
+                </p>
+                <p style="margin-bottom:0;">
+                  <strong>Persona Utama:</strong> Tech-savvy user, freelancer, dan multi-wallet power user yang mencatat 5–10 transaksi per hari dan menginginkan kontrol instan.
+                </p>
+              </div>
+
+              <div class="card">
+                <h3>Skema Warna (Dark-First OLED + High-Contrast Light)</h3>
+                <div class="swatch-grid">
+                  <div class="swatch">
+                    <div class="swatch-color" style="background:#0B1117;color:#F0F6FC;">17.4:1 AAA</div>
+                    <div class="swatch-meta"><strong>Obsidian Base</strong><span>#0B1117 · Dark BG</span></div>
+                  </div>
+                  <div class="swatch">
+                    <div class="swatch-color" style="background:#141D26;color:#34D399;">9.15:1 AAA</div>
+                    <div class="swatch-meta"><strong>Electric Mint</strong><span>#34D399 · Accent</span></div>
+                  </div>
+                  <div class="swatch">
+                    <div class="swatch-color" style="background:#141D26;color:#60A5FA;">6.82:1 AA</div>
+                    <div class="swatch-meta"><strong>Cobalt Signal</strong><span>#60A5FA · Info/Sync</span></div>
+                  </div>
+                  <div class="swatch">
+                    <div class="swatch-color" style="background:#141D26;color:#FBBF24;">10.3:1 AAA</div>
+                    <div class="swatch-meta"><strong>Amber Pulse</strong><span>#FBBF24 · Warning</span></div>
+                  </div>
+                  <div class="swatch">
+                    <div class="swatch-color" style="background:#141D26;color:#F87171;">6.45:1 AA</div>
+                    <div class="swatch-meta"><strong>Coral Alert</strong><span>#F87171 · Expense</span></div>
+                  </div>
+                </div>
+                <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line);">
+                  <h4 style="font-size:0.9rem;margin-bottom:6px;">Sistem Tipografi &amp; Skala</h4>
+                  <p style="font-size:0.86rem;margin:0;">
+                    <strong>Display:</strong> <code>Bricolage Grotesque 700</code> (karakter modern &amp; teknikal) ·
+                    <strong>Body:</strong> <code>Plus Jakarta Sans 500/600</code> (mempertahankan familiarity aset font saat ini) ·
+                    <strong>Command &amp; Angka:</strong> <code>JetBrains Mono</code> untuk syntax highlighting di CommandBar (<code>28rb</code> hijau, <code>kopi</code> kategori otomatis).
+                  </p>
+                </div>
+              </div>
+
+              <div class="card">
+                <h3>Perbaikan Alur Pengguna Spesifik</h3>
+                <ul class="clean-list">
+                  <li><strong>Universal Command Sheet (Global):</strong> Menekan lama tombol <code>[+]</code> atau tap bar cepat dari tab mana pun membuka CommandBar dengan live token preview (nominal + kategori + dompet + OCR scan).</li>
+                  <li><strong>Dompet Carousel Horizontal di Beranda:</strong> Ganti filter dompet langsung lewat swipe kartu mini tanpa perlu membuka modal ContextSheet.</li>
+                  <li><strong>Grafik Interaktif dengan Scrubber:</strong> Ketuk/geser jari di Sparkline Beranda &amp; Bar Chart Laporan untuk melihat tooltip tanggal dan nilai pasti.</li>
+                  <li><strong>Swipe-to-Action di Daftar Transaksi:</strong> Geser kanan untuk duplikasi cepat, geser kiri untuk hapus dengan undo toast.</li>
+                </ul>
+              </div>
+            </div>
+
+            <!-- Interactive Phone Mockup Option 2 -->
+            <div class="mockup-stage">
+              <div class="screen-pills" data-phone="phone2">
+                <button class="screen-pill active" data-screen="home">Beranda</button>
+                <button class="screen-pill" data-screen="tx">Transaksi</button>
+                <button class="screen-pill" data-screen="target">Target</button>
+                <button class="screen-pill" data-screen="add">Command</button>
+              </div>
+              <div class="phone-frame theme-opt2" id="phone2">
+                <div class="phone-status">
+                  <span>09:41</span>
+                  <span style="color:#60A5FA;">⚡ Synced 1m</span>
+                </div>
+                <div class="phone-body">
+                  <!-- Home -->
+                  <div class="mock-screen active" data-screen="home">
+                    <div class="m-row">
+                      <span class="m-chip" style="background:#141D26;border:1px solid #243242;color:#F0F6FC;">● Pribadi ▾</span>
+                      <div style="display:flex;gap:6px;">
+                        <span class="m-chip" style="background:#141D26;border:1px solid #243242;color:#34D399;">📷 OCR</span>
+                        <span class="m-chip" style="background:#141D26;border:1px solid #243242;color:#F0F6FC;">⚙</span>
+                      </div>
+                    </div>
+                    <div class="m-hero">
+                      <div class="m-row">
+                        <span class="m-lbl" style="color:#94A3B8;">NET WORTH · 3 WALLETS</span>
+                        <span class="m-chip" style="background:rgba(52,211,153,0.18);color:#34D399;">+12.4% bln</span>
+                      </div>
+                      <div class="m-val m-disp" style="font-size:1.55rem;margin:6px 0;">Rp 14.850.000</div>
+                      <div style="display:flex;gap:6px;margin-top:8px;">
+                        <span class="m-chip" style="background:#0B1117;color:#34D399;">BCA 9,2jt</span>
+                        <span class="m-chip" style="background:#0B1117;color:#60A5FA;">GoPay 1,4jt</span>
+                        <span class="m-chip" style="background:#0B1117;color:#FBBF24;">Kas 4,2jt</span>
+                      </div>
+                    </div>
+                    <div style="display:grid;grid-template-columns:1.25fr 0.95fr;gap:8px;">
+                      <div class="m-card">
+                        <div class="m-lbl" style="color:#94A3B8;">CASHFLOW 30H</div>
+                        <svg viewBox="0 0 140 44" style="width:100%;height:38px;margin:4px 0;">
+                          <polyline points="0,36 28,28 56,31 84,18 112,21 140,8" fill="none" stroke="#34D399" stroke-width="2.5" stroke-linecap="round"/>
+                        </svg>
+                        <div style="font-size:0.75rem;font-weight:700;color:#34D399;" class="tnum">+Rp 5,38jt</div>
+                      </div>
+                      <div class="m-card">
+                        <div class="m-lbl" style="color:#94A3B8;">BUDGET RING</div>
+                        <div style="font-size:1.2rem;font-weight:800;color:#FBBF24;margin:6px 0 2px;">74%</div>
+                        <div class="m-lbl" style="color:#CBD5E1;">Sisa 1,1jt</div>
+                      </div>
+                    </div>
+                    <div class="m-card" style="border-color:#1E4D40;background:#0F1E1C;">
+                      <div class="m-row">
+                        <span style="font-family:var(--font-mono);font-size:0.72rem;color:#34D399;">&gt; 28rb kopi bca</span>
+                        <span class="m-chip" style="background:#10B981;color:#041A12;">Kirim ↵</span>
+                      </div>
+                    </div>
+                  </div>
+                  <!-- Tx -->
+                  <div class="mock-screen" data-screen="tx">
+                    <div class="m-row">
+                      <strong class="m-disp" style="font-size:1.08rem;">Ledger Transaksi</strong>
+                      <span class="m-chip" style="background:#141D26;border:1px solid #243242;color:#60A5FA;">Filter (2)</span>
+                    </div>
+                    <div class="m-card" style="display:flex;justify-content:space-between;">
+                      <div><div class="m-lbl" style="color:#94A3B8;">MASUK</div><strong style="color:#34D399;font-size:0.85rem;">+8,50jt</strong></div>
+                      <div><div class="m-lbl" style="color:#94A3B8;">KELUAR</div><strong style="color:#F87171;font-size:0.85rem;">-3,12jt</strong></div>
+                      <div><div class="m-lbl" style="color:#94A3B8;">NETO</div><strong style="color:#F0F6FC;font-size:0.85rem;">+5,38jt</strong></div>
+                    </div>
+                    <div class="m-card">
+                      <div class="m-tx"><div><strong>Kopi Kenangan</strong><div class="m-lbl" style="color:#94A3B8;">Makan · BCA</div></div><strong style="color:#F87171;">-28.000</strong></div>
+                      <div class="m-tx"><div><strong>Figma Pro</strong><div class="m-lbl" style="color:#94A3B8;">↻ Berulang · Kartu</div></div><strong style="color:#F87171;">-240.000</strong></div>
+                      <div class="m-tx"><div><strong>Invoice Klien</strong><div class="m-lbl" style="color:#94A3B8;">Freelance · Mandiri</div></div><strong style="color:#34D399;">+3.200.000</strong></div>
+                    </div>
+                  </div>
+                  <!-- Target -->
+                  <div class="mock-screen" data-screen="target">
+                    <div class="m-row">
+                      <strong class="m-disp" style="font-size:1.08rem;">Target &amp; Limit</strong>
+                      <span class="m-chip" style="background:#10B981;color:#041A12;">+ Baru</span>
+                    </div>
+                    <div class="m-card">
+                      <div class="m-row"><strong>Makan &amp; Minum</strong><span style="color:#FBBF24;font-weight:700;">82%</span></div>
+                      <div class="m-bar-track"><div class="m-bar-fill" style="width:82%;background:#FBBF24;"></div></div>
+                      <div class="m-lbl" style="color:#94A3B8;margin-top:4px;">Proyeksi aman 6 hari tersisa</div>
+                    </div>
+                    <div class="m-card">
+                      <div class="m-row"><strong>MacBook Pro M4</strong><span style="color:#34D399;font-weight:700;">68%</span></div>
+                      <div class="m-bar-track"><div class="m-bar-fill" style="width:68%;background:#34D399;"></div></div>
+                      <div class="m-lbl" style="color:#94A3B8;margin-top:4px;">Rp 17.000.000 / Rp 25.000.000</div>
+                    </div>
+                  </div>
+                  <!-- Command -->
+                  <div class="mock-screen" data-screen="add">
+                    <strong class="m-disp" style="font-size:1rem;">Command Palette</strong>
+                    <div class="m-card" style="border-color:#34D399;">
+                      <div style="font-family:var(--font-mono);font-size:0.9rem;color:#F0F6FC;">
+                        <span style="color:#F87171;">45rb</span> makan siang <span style="color:#60A5FA;">@gopay</span>
+                      </div>
+                      <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:10px;">
+                        <span class="m-chip" style="background:rgba(248,113,113,0.18);color:#F87171;">Keluar · Rp 45.000</span>
+                        <span class="m-chip" style="background:rgba(251,191,36,0.18);color:#FBBF24;">Makan &amp; Minum</span>
+                        <span class="m-chip" style="background:rgba(96,165,250,0.18);color:#60A5FA;">GoPay</span>
+                      </div>
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                      <div class="m-card" style="text-align:center;font-size:0.75rem;color:#34D399;font-weight:700;">📷 Scan Struk OCR</div>
+                      <div class="m-card" style="text-align:center;font-size:0.75rem;color:#60A5FA;font-weight:700;">⌨ Form Lengkap</div>
+                    </div>
+                    <div style="background:#10B981;color:#041A12;text-align:center;padding:11px;border-radius:12px;font-weight:800;font-size:0.8rem;">Simpan Instan (1 Tap)</div>
+                  </div>
+                </div>
+                <div class="phone-nav">
+                  <span class="is-active">Beranda</span>
+                  <span>Ledger</span>
+                  <span class="fab-mini">⚡</span>
+                  <span>Target</span>
+                  <span>Analitik</span>
+                </div>
+              </div>
+              <span style="font-size:0.76rem;color:#9AB0A6;">Pratinjau Interaktif Opsi 2 · Klik tab layar di atas</span>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Fitur UI/UX Unggulan — Pulse Bento</h3>
+            <div class="grid-3" style="margin-top:10px;">
+              <div><strong>Live Syntax CommandBar</strong><p style="font-size:0.85rem;margin:4px 0 0;">Mengetik <code>45rb kopi @gopay</code> langsung menampilkan chip verifikasi warna sebelum disimpan.</p></div>
+              <div><strong>Inline Wallet Switcher</strong><p style="font-size:0.85rem;margin:4px 0 0;">Pill saldo per dompet langsung di Hero Card memungkinkan filter instan 1 ketukan.</p></div>
+              <div><strong>Interactive Chart Scrubber</strong><p style="font-size:0.85rem;margin:4px 0 0;">Tooltip interaktif dengan haptic tick ringan saat menelusuri titik grafik mingguan/bulanan.</p></div>
+            </div>
+          </div>
+
+          <div class="pros-cons">
+            <div class="pc-box pros">
+              <h4>Kelebihan Opsi 2 (Pulse Bento)</h4>
+              <ul>
+                <li>Kecepatan pencatatan transaksi tercepat (&lt; 2 detik) berkat Command Palette global.</li>
+                <li>Tampilan sangat modern, khas fintech kelas dunia, dan hemat baterai di layar OLED.</li>
+                <li>Diferensiasi kuat dibanding kompetitor pencatat keuangan konvensional di Indonesia.</li>
+              </ul>
+            </div>
+            <div class="pc-box cons">
+              <h4>Kekurangan Opsi 2</h4>
+              <ul>
+                <li>Kurva belajar lebih tinggi bagi pengguna non-teknis yang belum terbiasa dengan sintaks teks.</li>
+                <li>Membutuhkan pengujian ekstra pada mode terang adaptif &amp; gesture scrubber di perangkat low-end.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- ==================== OPTION 3 ==================== -->
+        <div class="option-panel" id="panel-opt3" role="tabpanel">
+          <div class="opt-hero">
+            <div style="display:flex;flex-direction:column;gap:20px;">
+              <div class="card">
+                <span class="badge badge-p1" style="margin-bottom:10px;">Paling Inklusif · Ramah Pemula &amp; Keluarga</span>
+                <h3 style="font-family:var(--font-display);font-size:1.55rem;margin-bottom:8px;">Opsi 3: Karya Warmth (Human-Centric Guided Habit)</h3>
+                <p>
+                  Merancang ulang TabungIn menjadi asisten keuangan yang hangat, suportif, dan bebas jargon akuntansi—cocok untuk mahasiswa, keluarga, dan pengguna dompet bersama (shared wallet via QR). Menghapus rasa cemas saat melihat pengeluaran melalui palet bumi yang hangat (Forest Pine + Terracotta + Warm Sand), target sentuh ekstra besar (≥ 48dp), dan alur pencatatan terpandu.
+                </p>
+                <p style="margin-bottom:0;">
+                  <strong>Persona Utama:</strong> Pengguna pemula, keluarga muda dengan dompet bersama, serta pengguna dengan kebutuhan aksesibilitas tinggi (skala teks besar / low-vision).
+                </p>
+              </div>
+
+              <div class="card">
+                <h3>Skema Warna (Warm Earthy Palette · WCAG AA/AAA)</h3>
+                <div class="swatch-grid">
+                  <div class="swatch">
+                    <div class="swatch-color" style="background:#0F5132;color:#FFFFFF;">9.14:1 AAA</div>
+                    <div class="swatch-meta"><strong>Forest Pine</strong><span>#0F5132 · Primary</span></div>
+                  </div>
+                  <div class="swatch">
+                    <div class="swatch-color" style="background:#C2410C;color:#FFFFFF;">5.17:1 AA</div>
+                    <div class="swatch-meta"><strong>Terracotta</strong><span>#C2410C · Action FAB</span></div>
+                  </div>
+                  <div class="swatch">
+                    <div class="swatch-color" style="background:#FDFBF7;color:#1F1A17;">16.4:1 AAA</div>
+                    <div class="swatch-meta"><strong>Warm Sand</strong><span>#FDFBF7 · Canvas</span></div>
+                  </div>
+                  <div class="swatch">
+                    <div class="swatch-color" style="background:#B45309;color:#FFFFFF;">5.02:1 AA</div>
+                    <div class="swatch-meta"><strong>Honey Ochre</strong><span>#B45309 · Streak</span></div>
+                  </div>
+                  <div class="swatch">
+                    <div class="swatch-color" style="background:#991B1B;color:#FFFFFF;">8.19:1 AAA</div>
+                    <div class="swatch-meta"><strong>Brick Red</strong><span>#991B1B · Alert</span></div>
+                  </div>
+                </div>
+                <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line);">
+                  <h4 style="font-size:0.9rem;margin-bottom:6px;">Sistem Tipografi &amp; Skala</h4>
+                  <p style="font-size:0.86rem;margin:0;">
+                    <strong>Heading:</strong> <code>Outfit 600/700</code> (geometris ramah, mudah dibaca) ·
+                    <strong>Body &amp; Angka:</strong> <code>Nunito Sans 600/700</code> dengan ukuran dasar lebih lapang (15sp body, 13sp caption) dan dukungan <code>Dynamic Type</code> hingga 130% tanpa memotong teks.
+                  </p>
+                </div>
+              </div>
+
+              <div class="card">
+                <h3>Perbaikan Alur Pengguna Spesifik</h3>
+                <ul class="clean-list">
+                  <li><strong>Kartu "Sisa Aman Hari Ini":</strong> Mengubah angka anggaran abstrak menjadi panduan konkret (misal: <em>"Bisa belanja Rp 95.000 hari ini agar anggaran tetap aman"</em>).</li>
+                  <li><strong>Guided 3-Step Input (Opsional):</strong> Nominal → Pilih Kategori berikon besar (48×48dp) → Konfirmasi Dompet. Nol kebingungan bagi pengguna baru.</li>
+                  <li><strong>Hub Dompet Bersama Terintegrasi:</strong> Anggota keluarga di shared wallet tampil sebagai avatar di Beranda dengan tombol gabung QR 1 ketukan.</li>
+                  <li><strong>Aksesibilitas Maksimal:</strong> Setiap status memakai kombinasi <em>Warna + Ikon + Teks</em> (tanda ▲/▼, label jelas), serta semua tombol minimal 48×48dp.</li>
+                </ul>
+              </div>
+            </div>
+
+            <!-- Interactive Phone Mockup Option 3 -->
+            <div class="mockup-stage">
+              <div class="screen-pills" data-phone="phone3">
+                <button class="screen-pill active" data-screen="home">Beranda</button>
+                <button class="screen-pill" data-screen="tx">Catatan</button>
+                <button class="screen-pill" data-screen="target">Impian</button>
+                <button class="screen-pill" data-screen="add">Catat</button>
+              </div>
+              <div class="phone-frame theme-opt3" id="phone3">
+                <div class="phone-status">
+                  <span>09:41</span>
+                  <span style="color:#0F5132;">🔥 12 Hari Catat</span>
+                </div>
+                <div class="phone-body">
+                  <!-- Home -->
+                  <div class="mock-screen active" data-screen="home">
+                    <div class="m-row">
+                      <div>
+                        <div class="m-lbl">Dompet Keluarga · 2 Anggota</div>
+                        <div class="m-disp" style="font-size:1.08rem;font-weight:700;">Halo, Railan!</div>
+                      </div>
+                      <span class="m-chip" style="background:#FEF3C7;color:#92400E;">QR Gabung</span>
+                    </div>
+                    <div class="m-hero">
+                      <div class="m-lbl" style="color:#D1FAE5;opacity:1;">UANG TERSEDIA SAAT INI</div>
+                      <div class="m-val m-disp" style="font-size:1.5rem;margin:4px 0 8px;">Rp 14.850.000</div>
+                      <div style="background:rgba(255,255,255,0.14);border-radius:12px;padding:8px 10px;font-size:0.74rem;">
+                        <strong>Sisa Aman Hari Ini:</strong> Rp 95.000 agar anggaran bulan ini tetap terjaga.
+                      </div>
+                    </div>
+                    <div class="m-card" style="background:#FFF7ED;border-color:#FDBA74;">
+                      <div class="m-row">
+                        <strong style="font-size:0.78rem;color:#9A3412;">🎯 Target Terdekat: Dana Darurat</strong>
+                        <strong style="font-size:0.78rem;color:#C2410C;">62%</strong>
+                      </div>
+                      <div class="m-bar-track"><div class="m-bar-fill" style="width:62%;background:#C2410C;"></div></div>
+                      <div class="m-lbl" style="margin-top:4px;color:#7C2D12;">Kurang Rp 3,8jt · Nabung 125rb/minggu</div>
+                    </div>
+                    <div class="m-card">
+                      <strong style="font-size:0.8rem;display:block;margin-bottom:4px;">Aktivitas Hari Ini</strong>
+                      <div class="m-tx"><div><strong>☕ Kopi Kenangan</strong><div class="m-lbl">Makan · Dompet BCA</div></div><strong style="color:#991B1B;">-Rp 28.000</strong></div>
+                      <div class="m-tx"><div><strong>💼 Gaji Bulanan</strong><div class="m-lbl">Pemasukan · Mandiri</div></div><strong style="color:#0F5132;">+Rp 8.500.000</strong></div>
+                    </div>
+                  </div>
+                  <!-- Tx -->
+                  <div class="mock-screen" data-screen="tx">
+                    <strong class="m-disp" style="font-size:1.12rem;">Catatan Keuangan</strong>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                      <div class="m-card" style="background:#ECFDF5;border-color:#A7F3D0;">
+                        <div class="m-lbl" style="color:#065F46;">Uang Masuk</div>
+                        <strong style="color:#0F5132;font-size:0.9rem;">+Rp 8,50jt</strong>
+                      </div>
+                      <div class="m-card" style="background:#FEF2F2;border-color:#FECACA;">
+                        <div class="m-lbl" style="color:#991B1B;">Uang Keluar</div>
+                        <strong style="color:#991B1B;font-size:0.9rem;">-Rp 3,12jt</strong>
+                      </div>
+                    </div>
+                    <div class="m-card">
+                      <div class="m-tx"><div><strong>☕ Kopi Kenangan</strong><div class="m-lbl">Makan · Hari ini</div></div><strong style="color:#991B1B;">-Rp 28.000</strong></div>
+                      <div class="m-tx"><div><strong>🚌 Transportasi</strong><div class="m-lbl">Ojek · Hari ini</div></div><strong style="color:#991B1B;">-Rp 24.000</strong></div>
+                    </div>
+                  </div>
+                  <!-- Target -->
+                  <div class="mock-screen" data-screen="target">
+                    <div class="m-row">
+                      <strong class="m-disp" style="font-size:1.12rem;">Impian &amp; Batas</strong>
+                      <span class="m-chip" style="background:#C2410C;color:#fff;">+ Buat Impian</span>
+                    </div>
+                    <div class="m-card">
+                      <div class="m-row"><strong>🛡️ Dana Darurat</strong><strong style="color:#0F5132;">62%</strong></div>
+                      <div class="m-lbl">Terkumpul Rp 6.200.000 dari Rp 10.000.000</div>
+                      <div class="m-bar-track"><div class="m-bar-fill" style="width:62%;background:#0F5132;"></div></div>
+                    </div>
+                    <div class="m-card">
+                      <div class="m-row"><strong>🍽️ Batas Makan Bulanan</strong><strong style="color:#B45309;">82%</strong></div>
+                      <div class="m-lbl">Sisa Rp 360.000 untuk 7 hari ke depan</div>
+                      <div class="m-bar-track"><div class="m-bar-fill" style="width:82%;background:#B45309;"></div></div>
+                    </div>
+                  </div>
+                  <!-- Add -->
+                  <div class="mock-screen" data-screen="add">
+                    <strong class="m-disp" style="font-size:1.05rem;">Catat Pengeluaran</strong>
+                    <div class="m-card" style="text-align:center;background:#FFF7ED;border-color:#FDBA74;">
+                      <div class="m-lbl">Berapa jumlahnya?</div>
+                      <div class="m-val m-disp" style="font-size:1.65rem;color:#C2410C;">Rp 45.000</div>
+                    </div>
+                    <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;">
+                      <div class="m-card" style="text-align:center;border-color:#0F5132;background:#ECFDF5;font-weight:800;font-size:0.76rem;color:#0F5132;">🍽️ Makan</div>
+                      <div class="m-card" style="text-align:center;font-weight:700;font-size:0.76rem;">🚗 Transport</div>
+                      <div class="m-card" style="text-align:center;font-weight:700;font-size:0.76rem;">🛍️ Belanja</div>
+                      <div class="m-card" style="text-align:center;font-weight:700;font-size:0.76rem;">📷 Foto Struk</div>
+                    </div>
+                    <div style="background:#0F5132;color:#fff;text-align:center;padding:12px;border-radius:14px;font-weight:800;font-size:0.82rem;">Simpan ke Dompet BCA ✓</div>
+                  </div>
+                </div>
+                <div class="phone-nav">
+                  <span class="is-active">Beranda</span>
+                  <span>Catatan</span>
+                  <span class="fab-mini">+</span>
+                  <span>Impian</span>
+                  <span>Ringkas</span>
+                </div>
+              </div>
+              <span style="font-size:0.76rem;color:#9AB0A6;">Pratinjau Interaktif Opsi 3 · Klik tab layar di atas</span>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Fitur UI/UX Unggulan — Karya Warmth</h3>
+            <div class="grid-3" style="margin-top:10px;">
+              <div><strong>Safe-to-Spend Daily Meter</strong><p style="font-size:0.85rem;margin:4px 0 0;">Menghitung otomatis batas belanja harian dari sisa anggaran &amp; hari tersisa bulan ini.</p></div>
+              <div><strong>Aksesibilitas 48dp+ Native</strong><p style="font-size:0.85rem;margin:4px 0 0;">Target sentuh minimal 48dp di seluruh chip, tombol, dan tab untuk kenyamanan satu tangan &amp; lansia.</p></div>
+              <div><strong>Streak &amp; Coaching Halus</strong><p style="font-size:0.85rem;margin:4px 0 0;">Memanfaatkan <code>streakCalculator.ts</code> yang sudah ada di repo menjadi motivasi kebiasaan menabung.</p></div>
+            </div>
+          </div>
+
+          <div class="pros-cons">
+            <div class="pc-box pros">
+              <h4>Kelebihan Opsi 3 (Karya Warmth)</h4>
+              <ul>
+                <li>Skor aksesibilitas &amp; kemudahan belajar tertinggi untuk pengguna baru dan keluarga.</li>
+                <li>Diferensiasi emosional yang hangat — mengurangi kecemasan finansial.</li>
+                <li>Memaksimalkan fitur unik repo yang selama ini tersembunyi (streak, shared wallet QR).</li>
+              </ul>
+            </div>
+            <div class="pc-box cons">
+              <h4>Kekurangan Opsi 3</h4>
+              <ul>
+                <li>Perubahan identitas merek paling besar (menambahkan aksen terracotta di luar hijau asli).</li>
+                <li>Kepadatan informasi lebih rendah; power user mungkin merasa ruang terlalu besar per item.</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 6: COMPARISON MATRIX -->
+    <section id="compare" class="block">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <span class="section-num">06 · Matriks Perbandingan</span>
+            <h2>Evaluasi Komparatif 3 Opsi Redesign</h2>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Dimensi Evaluasi</th>
+                <th>Opsi 1: Verdant Editorial</th>
+                <th>Opsi 2: Pulse Bento</th>
+                <th>Opsi 3: Karya Warmth</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Kecepatan Interaksi</strong></td>
+                <td>Tinggi (2–3 tap, keypad presisi)</td>
+                <td><strong>Sangat Tinggi (&lt; 2 detik)</strong></td>
+                <td>Tinggi (3 tap terpandu)</td>
+              </tr>
+              <tr>
+                <td><strong>Aksesibilitas (WCAG 2.1)</strong></td>
+                <td><strong>AA+ / AAA</strong> (kontras ≥ 5.0:1)</td>
+                <td>AA+ (OLED dark &amp; crisp light)</td>
+                <td><strong>AAA</strong> (target sentuh ≥ 48dp)</td>
+              </tr>
+              <tr>
+                <td><strong>Keselarasan Brand TabungIn</strong></td>
+                <td><strong>Sangat Tinggi</strong> (evolusi hijau)</td>
+                <td>Tinggi (evolusi Bento/CommandBar)</td>
+                <td>Sedang (rebranding hangat)</td>
+              </tr>
+              <tr>
+                <td><strong>Upaya Rekayasa (Effort)</strong></td>
+                <td><strong>Rendah–Sedang (3–4 minggu)</strong></td>
+                <td>Tinggi (5–6 minggu)</td>
+                <td>Sedang (4–5 minggu)</td>
+              </tr>
+              <tr>
+                <td><strong>Rekomendasi Terbaik Untuk</strong></td>
+                <td><strong>Rilis v2.0 Utama (Balanced)</strong></td>
+                <td>Power User / Pro Mode</td>
+                <td>Segmen Keluarga / Inklusif</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 7: IMPLEMENTATION ROADMAP & QA -->
+    <section id="roadmap" class="block" style="border-bottom:none;">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <span class="section-num">07 · Rekomendasi Implementasi &amp; Kriteria Pengujian</span>
+            <h2>Roadmap Teknis Bertahap &amp; Validasi Keberhasilan UI/UX</h2>
+            <p class="section-desc">
+              Disarankan mengadopsi <strong>Opsi 1 (Verdant Editorial)</strong> sebagai fondasi rilis v2.0, lalu meminjam <em>Live Syntax CommandBar</em> dari Opsi 2 dan <em>Safe-to-Spend Meter</em> dari Opsi 3 secara modular.
+            </p>
+          </div>
+        </div>
+
+        <div class="roadmap" style="margin-bottom:28px;">
+          <div class="phase-card p0">
+            <span class="phase-tag">Fase 0 · Minggu 1</span>
+            <h3>Perbaikan P0 &amp; Fondasi</h3>
+            <ul>
+              <li>Perbaiki indeks global <code>TabNavigator.tsx</code> (hapus slice index bug).</li>
+              <li>Tambahkan <code>showBack</code> di <code>SettingsScreen</code> &amp; hapus di <code>TransactionList</code>.</li>
+              <li>Perbaiki handoff <code>route.params</code> di <code>AddTransactionScreen</code>.</li>
+              <li>Buat query agregasi SQLite khusus untuk <code>SparklineBentoTile</code> (7H/30H/90H).</li>
+            </ul>
+          </div>
+
+          <div class="phase-card p1">
+            <span class="phase-tag">Fase 1 · Minggu 2</span>
+            <h3>Token A11y &amp; Performa</h3>
+            <ul>
+              <li>Memoize <code>useTheme()</code> dengan <code>useMemo</code> &amp; pindahkan side-effect ke <code>useEffect</code>.</li>
+              <li>Konversi seluruh langganan Zustand ke atomic selectors.</li>
+              <li>Perbarui palet warna ke rasio kontras ≥ 4.5:1 &amp; hapus dead code <code>LightTheme/DarkTheme</code>.</li>
+              <li>Perbaiki <code>reduceMotionChanged</code> &amp; <code>runOnJS</code> di <code>useShake()</code>.</li>
+            </ul>
+          </div>
+
+          <div class="phase-card p2">
+            <span class="phase-tag">Fase 2 · Minggu 3–4</span>
+            <h3>Redesign Layar Inti</h3>
+            <ul>
+              <li>Terapkan Header Global (profil + sync pill) di 4 tab.</li>
+              <li>Refactor <code>QuickAddSheet</code> (wallet picker, 1-digit backspace, reset kategori).</li>
+              <li>Pindahkan <code>FilterBar</code> ke <code>ListHeaderComponent</code> &amp; konversi daftar ke <code>FlatList</code> + <code>React.memo</code>.</li>
+              <li>Refactor <code>BudgetScreen</code> (bottom sheet + kategori kustom) &amp; tooltip grafik <code>ReportScreen</code>.</li>
+            </ul>
+          </div>
+
+          <div class="phase-card p3">
+            <span class="phase-tag">Fase 3 · Minggu 5</span>
+            <h3>Validasi QA &amp; Rilis</h3>
+            <ul>
+              <li>Audit TalkBack (Android) &amp; VoiceOver (iOS) di 28 layar.</li>
+              <li>Uji kegunaan (Usability Testing) dengan 8–10 pengguna target.</li>
+              <li>Profiling FPS (Flipper / React DevTools) saat scroll 1.000+ transaksi.</li>
+              <li>Rollout bertahap (staged rollout 20% → 100%) dengan telemetri funnel.</li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- QA & Validation Criteria -->
+        <div class="grid-4">
+          <div class="card">
+            <span class="badge badge-pass" style="margin-bottom:10px;">Usability KPI</span>
+            <h3>Kemudahan Pakai</h3>
+            <ul class="clean-list">
+              <li><strong>SUS Score:</strong> ≥ 82 / 100</li>
+              <li><strong>Task Success Rate:</strong> ≥ 95% tanpa bantuan</li>
+              <li><strong>Time-on-Task Catat Cepat:</strong> &lt; 5 detik (target Opsi 2: &lt; 2.5 detik)</li>
+              <li><strong>Error Rate Form:</strong> &lt; 3%</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <span class="badge badge-pass" style="margin-bottom:10px;">Accessibility QA</span>
+            <h3>Kepatuhan WCAG 2.1</h3>
+            <ul class="clean-list">
+              <li><strong>Kontras Teks:</strong> 100% ≥ 4.5:1 (normal), ≥ 3.0:1 (besar/UI)</li>
+              <li><strong>Touch Target:</strong> 100% elemen interaktif ≥ 44×44dp</li>
+              <li><strong>Font Scale 130%:</strong> Zero text clipping / overlap</li>
+              <li><strong>Reduced Motion:</strong> Patuh OS &amp; toggle aplikasi</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <span class="badge badge-pass" style="margin-bottom:10px;">Performance QA</span>
+            <h3>Metrik Teknis UI</h3>
+            <ul class="clean-list">
+              <li><strong>Scroll Frame Rate:</strong> Stabil 60fps pada 1.000 transaksi</li>
+              <li><strong>Re-render Cost:</strong> &lt; 2ms saat tambah 1 transaksi</li>
+              <li><strong>Cold Start → Interactive:</strong> &lt; 1.5 detik (mid-range Android)</li>
+              <li><strong>Zero Crash:</strong> Error boundary &amp; offline fallback teruji</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <span class="badge badge-pass" style="margin-bottom:10px;">Product Impact</span>
+            <h3>Validasi Pasca-Rilis</h3>
+            <ul class="clean-list">
+              <li><strong>Retensi D7 / D30:</strong> +15% pasca redesign</li>
+              <li><strong>Adopsi Fitur Target/Budget:</strong> +25% (setelah fix tab bar)</li>
+              <li><strong>Rasio Sukses OCR &amp; Sync:</strong> ≥ 98% dengan status terlihat</li>
+              <li><strong>CSAT / Rating Store:</strong> ≥ 4.7 / 5.0</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap footer-inner">
+      <div><strong>TabungIn UI/UX Redesign Dossier</strong> · Disusun berdasarkan audit langsung kode sumber <code>c:\Railan\jadi\tabungin</code></div>
+      <div class="mono">WCAG 2.1 AA · React Native 0.83 · Responsive HTML5</div>
+    </div>
+  </footer>
+
+  <script>
+    // 1. Pain Points Severity Filter
+    const filterBtns = document.querySelectorAll('.filter-btn');
+    const painCards = document.querySelectorAll('.pain-card');
+    filterBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        filterBtns.forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        const sev = btn.dataset.filter;
+        painCards.forEach((card) => {
+          card.classList.toggle('hidden', sev !== 'all' && card.dataset.sev !== sev);
+        });
+      });
+    });
+
+    // 2. Redesign Option Switcher
+    const optTabs = document.querySelectorAll('.opt-tab');
+    const optPanels = document.querySelectorAll('.option-panel');
+    optTabs.forEach((tab) => {
+      tab.addEventListener('click', () => {
+        const target = tab.dataset.opt;
+        optTabs.forEach((t) => {
+          const isMatch = t === tab;
+          t.classList.toggle('active', isMatch);
+          t.setAttribute('aria-selected', String(isMatch));
+        });
+        optPanels.forEach((panel) => {
+          panel.classList.toggle('active', panel.id === 'panel-' + target);
+        });
+      });
+    });
+
+    // 3. Interactive Mobile Mockup Screen Switcher
+    document.querySelectorAll('.screen-pills').forEach((group) => {
+      const phoneId = group.dataset.phone;
+      const phone = document.getElementById(phoneId);
+      const pills = group.querySelectorAll('.screen-pill');
+      const screens = phone.querySelectorAll('.mock-screen');
+      pills.forEach((pill) => {
+        pill.addEventListener('click', () => {
+          const sc = pill.dataset.screen;
+          pills.forEach((p) => p.classList.toggle('active', p === pill));
+          screens.forEach((s) => s.classList.toggle('active', s.dataset.screen === sc));
+        });
+      });
+    });
+  </script>
+</body>
+</html>

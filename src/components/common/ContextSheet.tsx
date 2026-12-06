@@ -263,10 +263,10 @@ const styles = StyleSheet.create({
     },
     profileChip: {
         paddingHorizontal: Spacing.md,
-        paddingVertical: 8,
+        paddingVertical: 10,
         borderRadius: BorderRadius.full,
         borderWidth: 1,
-        minHeight: 36,
+        minHeight: 44,
         justifyContent: 'center',
     },
     profileChipText: {

@@ -1,6 +1,6 @@
 // Zustand store untuk manajemen state transaksi
 import { create } from 'zustand';
-import type { Transaction, TransactionFilter, DailySummary, CategorySummary, MonthlySummary } from '../types/transaction';
+import type { Transaction, TransactionFilter, CategorySummary, MonthlySummary } from '../types/transaction';
 import {
     fetchTransactions,
     fetchTransactionsTotals,
@@ -15,7 +15,6 @@ import {
     fetchMonthlyData,
 } from '../database/transactionQueries';
 import type { TransactionTotals } from '../database/transactionQueries';
-import { isSameDay, startOfDay, endOfDay } from '../utils/date';
 import { fetchReceiptByTransactionId, deleteReceipt } from '../database/receiptQueries';
 import { deleteReceiptImage } from '../services/receiptStorageService';
 import { calculateStreak, type StreakResult } from '../utils/streakCalculator';
@@ -32,9 +31,15 @@ import { RealtimeChannel } from '@supabase/supabase-js';
  */
 export const TRANSACTION_PAGE_SIZE = 500;
 
+export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'error';
+
 interface TransactionState {
     transactions: Transaction[];
     recentTransactions: Transaction[];
+    /** Transaksi 90 hari terakhir untuk grafik arus kas Beranda (7H/30H/90H). */
+    cashflowTransactions: Transaction[];
+    syncStatus: SyncStatus;
+    lastSyncedAt: number | null;
     isLoading: boolean;
     isLoadingMore: boolean;
     hasMoreTransactions: boolean;
@@ -51,7 +56,9 @@ interface TransactionState {
     loadTransactions: (filter?: TransactionFilter) => Promise<void>;
     loadMoreTransactions: () => Promise<void>;
     loadRecent: () => Promise<void>;
+    loadCashflowTransactions: () => Promise<void>;
     loadStreak: () => Promise<void>;
+    triggerSync: () => Promise<void>;
     addTransaction: (data: Omit<Transaction, 'id' | 'created_at'> & { wallet_id?: string }) => Promise<Transaction>;
     editTransaction: (id: string, data: Partial<Omit<Transaction, 'id' | 'created_at'>>) => Promise<void>;
     removeTransaction: (id: string) => Promise<void>;
@@ -70,6 +77,9 @@ interface TransactionState {
 export const useTransactionStore = create<TransactionState>((set, get) => ({
     transactions: [],
     recentTransactions: [],
+    cashflowTransactions: [],
+    syncStatus: 'idle',
+    lastSyncedAt: null,
     isLoading: false,
     isLoadingMore: false,
     hasMoreTransactions: false,
@@ -128,6 +138,33 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
         set({ recentTransactions: data });
     },
 
+    loadCashflowTransactions: async () => {
+        const profileId = useProfileStore.getState().activeProfileId;
+        const userEmail = useAuthStore.getState().user?.email;
+        const ninetyDaysAgo = Date.now() - 90 * 24 * 60 * 60 * 1000;
+        const data = await fetchTransactions({
+            type: 'all',
+            period: 'custom',
+            startDate: ninetyDaysAgo,
+            endDate: Date.now(),
+            limit: 1000,
+            profile_id: profileId || undefined,
+            userEmail: userEmail || undefined,
+        });
+        set({ cashflowTransactions: data });
+    },
+
+    triggerSync: async () => {
+        set({ syncStatus: 'syncing' });
+        try {
+            await syncDatabase();
+            set({ syncStatus: 'synced', lastSyncedAt: Date.now() });
+        } catch (error) {
+            console.error('[Sync] gagal:', error);
+            set({ syncStatus: 'error' });
+        }
+    },
+
     loadStreak: async () => {
         const profileId = useProfileStore.getState().activeProfileId;
         const userEmail = useAuthStore.getState().user?.email;
@@ -137,25 +174,29 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
 
     addTransaction: async (data) => {
         const transaction = await insertTransaction(data);
-        await get().loadTransactions();
-        await get().loadRecent();
-        await get().refreshSummary();
-        await get().loadStreak();
-        // Refresh saldo wallet
-        await useWalletStore.getState().loadWallets();
-        syncDatabase().catch(console.error);
+        await Promise.all([
+            get().loadTransactions(),
+            get().loadRecent(),
+            get().loadCashflowTransactions(),
+            get().refreshSummary(),
+            get().loadStreak(),
+            useWalletStore.getState().loadWallets(),
+        ]);
+        void get().triggerSync();
         return transaction;
     },
 
     editTransaction: async (id, data) => {
         await updateTransaction(id, data);
-        await get().loadTransactions();
-        await get().loadRecent();
-        await get().refreshSummary();
-        await get().loadStreak();
-        // Refresh saldo wallet (jika ada perubahan wallet atau amount - TODO: handle complex logic)
-        await useWalletStore.getState().loadWallets();
-        syncDatabase().catch(console.error);
+        await Promise.all([
+            get().loadTransactions(),
+            get().loadRecent(),
+            get().loadCashflowTransactions(),
+            get().refreshSummary(),
+            get().loadStreak(),
+            useWalletStore.getState().loadWallets(),
+        ]);
+        void get().triggerSync();
     },
 
     removeTransaction: async (id) => {
@@ -177,12 +218,15 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
         set((state) => ({
             transactions: state.transactions.filter((t) => t.id !== id),
             recentTransactions: state.recentTransactions.filter((t) => t.id !== id),
+            cashflowTransactions: state.cashflowTransactions.filter((t) => t.id !== id),
         }));
-        await get().refreshSummary();
-        await get().loadStreak();
-        // Refresh saldo wallet
-        await useWalletStore.getState().loadWallets();
-        syncDatabase().catch(console.error);
+        await Promise.all([
+            get().loadTransactions(),
+            get().refreshSummary(),
+            get().loadStreak(),
+            useWalletStore.getState().loadWallets(),
+        ]);
+        void get().triggerSync();
     },
 
     setFilter: (filter) => {
@@ -235,6 +279,8 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
                     if (changed) {
                         get().loadTransactions();
                         get().loadRecent();
+                        get().loadCashflowTransactions();
+                        get().loadStreak();
                         get().refreshSummary();
                         useWalletStore.getState().loadWallets();
                     }

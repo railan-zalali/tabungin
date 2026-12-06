@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { RefreshControl, SectionList, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useNavigation } from '@react-navigation/native';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { BorderRadius } from '../../constants/theme';
 import { FontFamily, FontSize } from '../../constants/typography';
 import { useScreenLayout } from '../../hooks/useScreenLayout';
@@ -15,6 +14,7 @@ import { useCategoryStore } from '../../store/useCategoryStore';
 import { useTheme } from '../../store/useThemeStore';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { AppScreenHeader } from '../../components/common/AppScreenHeader';
+import { ContextHeaderButton } from '../../components/common/ContextHeaderButton';
 import { EmptyState } from '../../components/common/EmptyState';
 import { FilterBar } from '../../components/common/FilterBar';
 import { ScreenShell } from '../../components/common/ScreenShell';
@@ -24,6 +24,13 @@ import { TransactionItem } from '../../components/transaction/TransactionItem';
 type FilterType = 'all' | 'income' | 'expense';
 type PeriodType = 'today' | 'week' | 'month' | 'all';
 
+const PERIOD_LABELS: Record<PeriodType, string> = {
+    today: 'Hari ini',
+    week: 'Minggu ini',
+    month: 'Bulan ini',
+    all: 'Semua',
+};
+
 export function TransactionListScreen() {
     const navigation = useNavigation<TransactionNavigationProp<'TransactionList'>>();
     const { colors } = useTheme();
@@ -32,16 +39,14 @@ export function TransactionListScreen() {
     // OCR-6/MOT-7: transaksi baru hasil OCR "mengalir" masuk ke daftar lewat
     // entri listItemIn + layout FLIP; mode reduce otomatis fade ≤ 120 ms.
     const reducedMotion = useReducedMotion();
-    const {
-        transactions,
-        isLoading,
-        isLoadingMore,
-        hasMoreTransactions,
-        listTotals,
-        loadTransactions,
-        loadMoreTransactions,
-        removeTransaction,
-    } = useTransactionStore();
+    const transactions = useTransactionStore((state) => state.transactions);
+    const isLoading = useTransactionStore((state) => state.isLoading);
+    const isLoadingMore = useTransactionStore((state) => state.isLoadingMore);
+    const hasMoreTransactions = useTransactionStore((state) => state.hasMoreTransactions);
+    const listTotals = useTransactionStore((state) => state.listTotals);
+    const loadTransactions = useTransactionStore((state) => state.loadTransactions);
+    const loadMoreTransactions = useTransactionStore((state) => state.loadMoreTransactions);
+    const removeTransaction = useTransactionStore((state) => state.removeTransaction);
     const loadCategories = useCategoryStore((state) => state.loadCategories);
     const categoryCount = useCategoryStore((state) => state.categories.length);
 
@@ -103,22 +108,9 @@ export function TransactionListScreen() {
     // ketika daftarnya dipaginasi.
     const netAmount = listTotals.totalIncome - listTotals.totalExpense;
 
-    return (
-        <ScreenShell topInset={false} bottomInset surfaceVariant="alt">
-            <AppScreenHeader
-                title="Transaksi"
-                subtitle="Cari, saring, dan baca perubahan arus uang dengan lebih cepat."
-                showBack
-                onBackPress={() => navigation.goBack()}
-                rightAction={{
-                    icon: 'plus',
-                    label: 'Tambah transaksi',
-                    onPress: () => navigation.navigate('AddTransaction'),
-                }}
-                variant="transparent"
-            />
-
-            <View style={styles.content}>
+    const listHeader = useMemo(
+        () => (
+            <View style={{ gap: 14, marginBottom: 14 }}>
                 <FilterBar
                     title="Cari dan saring"
                     subtitle="Supaya daftar panjang tetap terasa ringan dipindai."
@@ -150,38 +142,64 @@ export function TransactionListScreen() {
                     </View>
                     <View style={styles.summaryDivider} />
                     <View style={styles.summaryItem}>
-                        <Text style={styles.summaryLabel}>Net</Text>
+                        <Text style={styles.summaryLabel}>Arus Bersih</Text>
                         <Text style={[styles.summaryValue, { color: netAmount >= 0 ? colors.success : colors.danger }]}>
-                            {formatCurrency(Math.abs(netAmount))}
+                            {netAmount >= 0 ? '+' : '-'}{formatCurrency(Math.abs(netAmount))}
                         </Text>
                     </View>
                     <View style={styles.summaryDivider} />
                     <View style={styles.summaryItem}>
-                        <Text style={styles.summaryLabel}>Mode</Text>
-                        <Text style={styles.summaryValue}>{filterPeriod === 'all' ? 'Semua' : filterPeriod}</Text>
+                        <Text style={styles.summaryLabel}>Periode</Text>
+                        <Text style={styles.summaryValue}>{PERIOD_LABELS[filterPeriod]}</Text>
                     </View>
                 </View>
+            </View>
+        ),
+        [colors.danger, colors.success, filterPeriod, filterType, grouped.length, listTotals.count, netAmount, search, styles.summaryDivider, styles.summaryItem, styles.summaryLabel, styles.summaryStrip, styles.summaryValue]
+    );
 
+    return (
+        <ScreenShell topInset={false} bottomInset surfaceVariant="alt">
+            <AppScreenHeader
+                title="Transaksi"
+                subtitle="Cari, saring, dan baca perubahan arus uang dengan lebih cepat."
+                rightSlot={
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        <ContextHeaderButton />
+                    </View>
+                }
+                rightAction={{
+                    icon: 'repeat',
+                    label: 'Transaksi berulang',
+                    onPress: () => navigation.navigate('RecurringTransaction'),
+                }}
+                variant="transparent"
+            />
+
+            <View style={styles.content}>
                 {isLoading && !refreshing ? (
                     <View style={styles.loadingList}>
+                        {listHeader}
                         <TransactionItemSkeleton />
                         <TransactionItemSkeleton />
                         <TransactionItemSkeleton />
-                    </View>
-                ) : grouped.length === 0 ? (
-                    <View style={styles.emptyWrap}>
-                        <EmptyState
-                            icon="receipt-text-outline"
-                            title="Belum ada transaksi yang cocok"
-                            description="Coba longgarkan filter atau tambahkan transaksi baru supaya ritme keuanganmu mulai terbaca."
-                            actionLabel="Tambah transaksi"
-                            onAction={() => navigation.navigate('AddTransaction')}
-                        />
                     </View>
                 ) : (
                     <SectionList
                         sections={grouped}
                         keyExtractor={(item) => item.id}
+                        ListHeaderComponent={listHeader}
+                        ListEmptyComponent={
+                            <View style={styles.emptyWrap}>
+                                <EmptyState
+                                    icon="receipt-text-outline"
+                                    title="Belum ada transaksi yang cocok"
+                                    description="Coba longgarkan filter atau tambahkan transaksi baru supaya ritme keuanganmu mulai terbaca."
+                                    actionLabel="Tambah transaksi"
+                                    onAction={() => navigation.navigate('AddTransaction')}
+                                />
+                            </View>
+                        }
                         showsVerticalScrollIndicator={false}
                         stickySectionHeadersEnabled={false}
                         contentContainerStyle={[styles.listContent, { paddingBottom: contentBottomSpacing }]}

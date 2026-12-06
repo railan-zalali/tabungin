@@ -67,6 +67,7 @@ export function FilterBar<T extends string, U extends string>({
                     onChangeText={onSearchChange}
                     placeholder={searchPlaceholder}
                     placeholderTextColor={colors.textDisabled}
+                    accessibilityLabel={searchPlaceholder || 'Cari'}
                 />
                 {searchValue ? (
                     <TouchableOpacity
@@ -98,6 +99,9 @@ export function FilterBar<T extends string, U extends string>({
                                 key={option.id}
                                 style={[styles.chip, active && styles.chipActive]}
                                 onPress={() => onChipChange(option.id)}
+                                accessibilityRole="radio"
+                                accessibilityState={{ selected: active }}
+                                accessibilityLabel={option.label}
                             >
                                 {option.icon ? (
                                     <MaterialCommunityIcons
@@ -192,7 +196,8 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
             alignItems: 'center',
             gap: 6,
             paddingHorizontal: 14,
-            paddingVertical: 9,
+            paddingVertical: 10,
+            minHeight: 44,
             borderRadius: BorderRadius.full,
             backgroundColor: colors.interactiveIdle,
             borderWidth: 1,

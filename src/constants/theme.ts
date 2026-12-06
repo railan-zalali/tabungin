@@ -148,7 +148,7 @@ export const DarkTheme = {
         textSecondary: Colors.dark.textSecondary,
         textTertiary: Colors.dark.textTertiary,
         textDisabled: Colors.dark.textDisabled,
-        textInverse: Colors.textPrimary,
+        textInverse: Colors.dark.textInverse,
         danger: Colors.danger,
         dangerLight: Colors.dangerLight,
         dangerBg: Colors.dark.dangerBg,

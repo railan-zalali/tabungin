@@ -80,7 +80,7 @@ function SettingSection({ title, children }: { title: string; children: React.Re
 export function SettingsScreen() {
     const navigation = useNavigation<SettingsNavigationProp>();
     const { colors } = useTheme();
-    const { contentBottomSpacing } = useScreenLayout();
+    const { contentBottomSpacing } = useScreenLayout({ hasTabBar: false });
     const styles = React.useMemo(() => getStyles(colors), [colors]);
     const { user, logout, deleteAccount, biometricEnabled, setBiometricEnabled } = useAuthStore();
     const { unreadCount } = useNotificationStore();
@@ -218,7 +218,13 @@ export function SettingsScreen() {
 
     return (
         <ScreenShell topInset={false} bottomInset surfaceVariant="alt">
-            <AppScreenHeader title="Pengaturan" subtitle="Akun, tampilan, data, dan ruang kolaborasi ada di satu tempat." variant="transparent" />
+            <AppScreenHeader
+                title="Pengaturan"
+                subtitle="Akun, tampilan, data, dan ruang kolaborasi ada di satu tempat."
+                showBack
+                onBackPress={() => navigation.goBack()}
+                variant="transparent"
+            />
 
             <ScrollView
                 showsVerticalScrollIndicator={false}

@@ -356,19 +356,19 @@ const styles = StyleSheet.create({
     input: {
         flex: 1,
         fontFamily: FontFamily.body,
-        paddingVertical: 6,
-        minHeight: 28,
+        paddingVertical: 8,
+        minHeight: 40,
     },
     iconBtn: {
-        width: 34,
-        height: 34,
+        width: 44,
+        height: 44,
         borderRadius: BorderRadius.full,
         alignItems: 'center',
         justifyContent: 'center',
     },
     sendBtn: {
-        width: 40,
-        height: 40,
+        width: 44,
+        height: 44,
         borderRadius: BorderRadius.full,
         alignItems: 'center',
         justifyContent: 'center',
@@ -402,9 +402,10 @@ const styles = StyleSheet.create({
     suggestionChip: {
         borderWidth: 1,
         borderRadius: BorderRadius.full,
-        paddingVertical: 6,
+        paddingVertical: 10,
         paddingHorizontal: Spacing.md,
-        minHeight: 32,
+        minHeight: 44,
+        justifyContent: 'center',
     },
     chipText: {
         fontFamily: FontFamily.bodyMedium,

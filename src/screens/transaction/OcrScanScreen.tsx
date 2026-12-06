@@ -72,7 +72,7 @@ const ERROR_COPY: Record<
     timeout: {
         icon: "timer-alert-outline",
         title: "Analisis terlalu lama",
-        description: "Analisis struk memakan waktu terlalu lama. Coba jpeg/UKURAN lebih kecil, atau pilih foto galeri.",
+        description: "Analisis struk memakan waktu terlalu lama. Coba foto dengan ukuran lebih kecil, atau pilih foto dari galeri.",
     },
     engine: {
         icon: "engine-off-outline",
@@ -253,8 +253,14 @@ export function OcrScanScreen() {
             const draftAmount = draft.amount ?? extractedData?.amount ?? null;
             if (!draftAmount || draftAmount <= 0) return;
 
-            const walletId = useWalletStore.getState().wallets[0]?.id;
+            const allWallets = useWalletStore.getState().wallets;
+            const walletId = allWallets.find((w) => w.is_default)?.id ?? allWallets[0]?.id;
             const profileId = useProfileStore.getState().activeProfileId;
+
+            if (!walletId) {
+                Alert.alert("Dompet belum tersedia", "Buat dompet terlebih dahulu sebelum menyimpan transaksi dari struk.");
+                return;
+            }
 
             setSaving(true);
             try {

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
     Alert,
     KeyboardAvoidingView,
@@ -13,7 +13,6 @@ import {
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { BorderRadius } from '../../constants/theme';
 import { HapticPattern } from '../../utils/hapticPatterns';
@@ -69,21 +68,29 @@ export function AddTransactionScreen() {
     const route = useRoute<AddTransactionRouteProp>();
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
-    const { stickyFooterSpacing, contentBottomSpacing } = useScreenLayout();
+    const { stickyFooterSpacing, contentBottomSpacing } = useScreenLayout({ hasTabBar: false });
     const activeProfileId = useProfileStore((state) => state.activeProfileId);
-    const { addTransaction, editTransaction, getTransactionById, isLoading } = useTransactionStore();
+    const addTransaction = useTransactionStore((state) => state.addTransaction);
+    const editTransaction = useTransactionStore((state) => state.editTransaction);
+    const getTransactionById = useTransactionStore((state) => state.getTransactionById);
+    const isLoading = useTransactionStore((state) => state.isLoading);
     const linkReceipt = useOcrStore((state) => state.linkReceipt);
     const discardReceipt = useOcrStore((state) => state.discardReceipt);
-    const { wallets, loadWallets } = useWalletStore();
+    const wallets = useWalletStore((state) => state.wallets);
+    const loadWallets = useWalletStore((state) => state.loadWallets);
     const loadCategories = useCategoryStore((state) => state.loadCategories);
     const categoryCount = useCategoryStore((state) => state.categories.length);
     const editId = route.params?.editId;
     const isEditMode = Boolean(editId);
 
     const [txType, setTxType] = useState<TransactionType>(route.params?.type ?? 'expense');
-    const [amountInput, setAmountInput] = useState('');
-    const [category, setCategory] = useState('');
-    const [note, setNote] = useState('');
+    const [amountInput, setAmountInput] = useState(() =>
+        !editId && route.params?.amount && route.params.amount > 0
+            ? formatInputRupiah(String(Math.round(route.params.amount)))
+            : ''
+    );
+    const [category, setCategory] = useState(() => (!editId && route.params?.category ? route.params.category : ''));
+    const [note, setNote] = useState(() => (!editId && route.params?.note ? route.params.note : ''));
     const [date, setDate] = useState(new Date());
     const [showDatePicker, setShowDatePicker] = useState(false);
     const [selectedWalletId, setSelectedWalletId] = useState('');
@@ -235,30 +242,36 @@ export function AddTransactionScreen() {
             wallet_id: selectedWalletId,
         };
 
-        if (isEditMode && editId) {
-            await editTransaction(editId, {
-                ...payload,
-                // Jangan menimpa source transaksi lama saat edit biasa.
-                ...(receiptId ? { receipt_id: receiptId } : {}),
-            });
-        } else {
-            const transaction = await addTransaction({
-                ...payload,
-                receipt_id: receiptId,
-                source: receiptId ? 'ocr' : 'manual',
-            });
-
-            if (receiptId) {
-                await linkReceipt(receiptId, transaction.id).catch((linkError) => {
-                    console.warn('[AddTransaction] Gagal menautkan struk:', linkError);
+        try {
+            if (isEditMode && editId) {
+                await editTransaction(editId, {
+                    ...payload,
+                    // Jangan menimpa source transaksi lama saat edit biasa.
+                    ...(receiptId ? { receipt_id: receiptId } : {}),
                 });
-            }
-        }
+            } else {
+                const transaction = await addTransaction({
+                    ...payload,
+                    receipt_id: receiptId,
+                    source: receiptId ? 'ocr' : 'manual',
+                });
 
-        loadWallets().catch(console.error);
-        savedRef.current = true;
-        HapticPattern.success();
-        navigation.goBack();
+                if (receiptId) {
+                    await linkReceipt(receiptId, transaction.id).catch((linkError) => {
+                        console.warn('[AddTransaction] Gagal menautkan struk:', linkError);
+                    });
+                }
+            }
+
+            loadWallets().catch(console.error);
+            savedRef.current = true;
+            HapticPattern.success();
+            navigation.goBack();
+        } catch (error) {
+            console.error('[AddTransaction] Gagal menyimpan transaksi:', error);
+            HapticPattern.error();
+            Alert.alert('Gagal menyimpan', 'Transaksi belum berhasil disimpan. Silakan coba lagi.');
+        }
     };
 
     // Scan ulang membuang struk lama dulu supaya tidak ada baris yatim.
@@ -275,7 +288,7 @@ export function AddTransactionScreen() {
 
     return (
         <ScreenShell topInset={false} bottomInset={false} surfaceVariant="alt">
-            <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}>
+            <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.flex}>
                 <AppScreenHeader
                     title={isEditMode ? 'Edit transaksi' : 'Tambah transaksi'}
                     subtitle={

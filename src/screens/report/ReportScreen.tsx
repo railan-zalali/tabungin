@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { BorderRadius } from '../../constants/theme';
-import { FontFamily, FontSize, Typography } from '../../constants/typography';
+import { FontFamily, FontSize } from '../../constants/typography';
 import type { CategorySummary, MonthlySummary } from '../../types/transaction';
 import type { ReportNavigationProp } from '../../types/navigation';
 import { formatCurrency } from '../../utils/currency';
@@ -17,6 +17,7 @@ import { useTheme } from '../../store/useThemeStore';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { AppScreenHeader } from '../../components/common/AppScreenHeader';
 import { ContextBadge } from '../../components/common/ContextBadge';
+import { ContextHeaderButton } from '../../components/common/ContextHeaderButton';
 import { HeroSummaryCard } from '../../components/common/HeroSummaryCard';
 import { InsightCard } from '../../components/common/InsightCard';
 import { ScreenShell } from '../../components/common/ScreenShell';
@@ -68,11 +69,13 @@ function generateHTMLReport(
         .concat(incomeCategories.map((item) => `<tr><td>${item.category}</td><td>Pemasukan</td><td>${formatCurrency(item.total)}</td></tr>`))
         .join('');
 
+    const periodLabel = PERIOD_OPTIONS.find((item) => item.id === period)?.label ?? period;
+
     return `
         <html>
             <body style="font-family: Arial, sans-serif; padding: 24px; color: ${REPORT_TEXT};">
                 <h1>Laporan Tabungin</h1>
-                <p>Periode: ${period}</p>
+                <p>Periode: ${periodLabel}</p>
                 <p>Total pemasukan: ${formatCurrency(totalIncome)}</p>
                 <p>Total pengeluaran: ${formatCurrency(totalExpense)}</p>
                 <p>Selisih: ${formatCurrency(totalIncome - totalExpense)}</p>
@@ -104,6 +107,7 @@ export function ReportScreen() {
     const [monthlyData, setMonthlyData] = useState<MonthlySummary[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [isExporting, setIsExporting] = useState(false);
+    const [selectedMonthIndex, setSelectedMonthIndex] = useState<number | null>(null);
     const { insights, isLoading: insightLoading } = useInsights();
 
     useEffect(() => {
@@ -145,7 +149,12 @@ export function ReportScreen() {
             const { uri } = await Print.printToFileAsync({ html });
             if (await Sharing.isAvailableAsync()) {
                 await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'Ekspor laporan Tabungin' });
+            } else {
+                Alert.alert('Berbagi tidak tersedia', 'Perangkat ini tidak mendukung dialog berbagi berkas.');
             }
+        } catch (error) {
+            console.error('Gagal ekspor PDF:', error);
+            Alert.alert('Gagal mengekspor PDF', 'Terjadi kendala saat membuat laporan PDF. Silakan coba lagi.');
         } finally {
             setIsExporting(false);
         }
@@ -157,20 +166,23 @@ export function ReportScreen() {
                 title="Laporan"
                 subtitle="Snapshot, tren, dan breakdown utama untuk membaca ritme keuanganmu."
                 rightSlot={
-                    <TouchableOpacity
-                        style={styles.exportButton}
-                        onPress={handleExportPDF}
-                        disabled={isExporting}
-                        accessibilityRole="button"
-                        accessibilityLabel="Ekspor laporan PDF"
-                        accessibilityHint="Bagikan laporan sebagai berkas PDF"
-                    >
-                        {isExporting ? (
-                            <ActivityIndicator size="small" color={colors.primary} />
-                        ) : (
-                            <MaterialCommunityIcons name="file-pdf-box" size={22} color={colors.primary} />
-                        )}
-                    </TouchableOpacity>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        <TouchableOpacity
+                            style={styles.exportButton}
+                            onPress={handleExportPDF}
+                            disabled={isExporting}
+                            accessibilityRole="button"
+                            accessibilityLabel="Ekspor laporan PDF"
+                            accessibilityHint="Bagikan laporan sebagai berkas PDF"
+                        >
+                            {isExporting ? (
+                                <ActivityIndicator size="small" color={colors.primary} />
+                            ) : (
+                                <MaterialCommunityIcons name="file-pdf-box" size={22} color={colors.primary} />
+                            )}
+                        </TouchableOpacity>
+                        <ContextHeaderButton />
+                    </View>
                 }
                 variant="transparent"
             />
@@ -182,7 +194,7 @@ export function ReportScreen() {
                 <HeroSummaryCard
                     eyebrow="Snapshot Periode"
                     title="Selisih kas pada periode terpilih"
-                    value={formatCurrency(Math.abs(netBalance))}
+                    value={`${netBalance >= 0 ? '+' : '-'}${formatCurrency(Math.abs(netBalance))}`}
                     description={netBalance >= 0 ? 'Kondisi masih surplus pada rentang waktu yang sedang dibaca.' : 'Pengeluaran lebih tinggi dari pemasukan pada periode ini.'}
                     icon="chart-areaspline"
                     badges={
@@ -274,32 +286,81 @@ export function ReportScreen() {
                                 title="Tren bulanan"
                                 subtitle="Perbandingan cepat pemasukan dan pengeluaran beberapa bulan terakhir."
                             />
-                            <View style={styles.chartRow}>
-                                {monthlyData.slice(-6).map((month, index) => (
-                                    <View key={`${month.month}-${index}`} style={styles.chartGroup}>
-                                        <View style={styles.barPair}>
-                                            <View
-                                                style={[
-                                                    styles.chartBar,
-                                                    {
-                                                        height: Math.max((month.totalIncome / maxMonthly) * 110, 6),
-                                                        backgroundColor: colors.success,
-                                                    },
-                                                ]}
-                                            />
-                                            <View
-                                                style={[
-                                                    styles.chartBar,
-                                                    {
-                                                        height: Math.max((month.totalExpense / maxMonthly) * 110, 6),
-                                                        backgroundColor: colors.danger,
-                                                    },
-                                                ]}
-                                            />
-                                        </View>
-                                        <Text style={styles.chartLabel}>{MONTH_LABELS[Math.max(0, month.month - 1)]}</Text>
-                                    </View>
-                                ))}
+                            <View style={{ flexDirection: 'row', gap: 16, marginBottom: 8 }}>
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                    <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: colors.success }} />
+                                    <Text style={styles.categoryMeta}>Pemasukan</Text>
+                                </View>
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                    <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: colors.danger }} />
+                                    <Text style={styles.categoryMeta}>Pengeluaran</Text>
+                                </View>
+                            </View>
+                            {selectedMonthIndex !== null && monthlyData.slice(-6)[selectedMonthIndex] ? (
+                                <View
+                                    style={{
+                                        backgroundColor: colors.surfaceAlt,
+                                        borderColor: colors.border,
+                                        borderWidth: 1,
+                                        borderRadius: BorderRadius.xl,
+                                        padding: 10,
+                                        marginBottom: 10,
+                                        gap: 4,
+                                    }}
+                                >
+                                    <Text style={{ fontFamily: FontFamily.bodyBold, fontSize: FontSize.caption, color: colors.textPrimary }}>
+                                        {MONTH_LABELS[Math.max(0, monthlyData.slice(-6)[selectedMonthIndex].month - 1)]}{' '}
+                                        {monthlyData.slice(-6)[selectedMonthIndex].year}
+                                    </Text>
+                                    <Text style={{ fontFamily: FontFamily.body, fontSize: FontSize.caption, color: colors.textSecondary }}>
+                                        Masuk: +{formatCurrency(monthlyData.slice(-6)[selectedMonthIndex].totalIncome)} · Keluar: -{formatCurrency(monthlyData.slice(-6)[selectedMonthIndex].totalExpense)}
+                                    </Text>
+                                </View>
+                            ) : null}
+                            <View style={styles.chartRow} accessibilityLabel="Grafik batang perbandingan pemasukan dan pengeluaran bulanan">
+                                {monthlyData.slice(-6).map((month, index) => {
+                                    const active = selectedMonthIndex === index;
+                                    return (
+                                        <TouchableOpacity
+                                            key={`${month.month}-${index}`}
+                                            style={[
+                                                styles.chartGroup,
+                                                active && {
+                                                    backgroundColor: colors.primaryBg,
+                                                    borderRadius: BorderRadius.lg,
+                                                    paddingVertical: 4,
+                                                },
+                                            ]}
+                                            onPress={() => setSelectedMonthIndex((cur) => (cur === index ? null : index))}
+                                            accessibilityRole="button"
+                                            accessibilityLabel={`Bulan ${MONTH_LABELS[Math.max(0, month.month - 1)]}, pemasukan ${formatCurrency(month.totalIncome)}, pengeluaran ${formatCurrency(month.totalExpense)}`}
+                                        >
+                                            <View style={styles.barPair}>
+                                                <View
+                                                    style={[
+                                                        styles.chartBar,
+                                                        {
+                                                            height: Math.max((month.totalIncome / maxMonthly) * 110, 6),
+                                                            backgroundColor: colors.success,
+                                                        },
+                                                    ]}
+                                                />
+                                                <View
+                                                    style={[
+                                                        styles.chartBar,
+                                                        {
+                                                            height: Math.max((month.totalExpense / maxMonthly) * 110, 6),
+                                                            backgroundColor: colors.danger,
+                                                        },
+                                                    ]}
+                                                />
+                                            </View>
+                                            <Text style={[styles.chartLabel, active && { color: colors.primary, fontFamily: FontFamily.bodyBold }]}>
+                                                {MONTH_LABELS[Math.max(0, month.month - 1)]}
+                                            </Text>
+                                        </TouchableOpacity>
+                                    );
+                                })}
                             </View>
                         </View>
                     </>

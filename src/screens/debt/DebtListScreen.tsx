@@ -1,11 +1,11 @@
 // Daftar utang & piutang dengan filter.
-import React, { useEffect, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import Animated from 'react-native-reanimated';
 
 import { BorderRadius } from '../../constants/theme';
-import { listLayout } from '../../motion';
+import { listLayout, listItemIn, useReducedMotion } from '../../motion';
 import { useScreenLayout } from '../../hooks/useScreenLayout';
 import { useDebtStore } from '../../store/useDebtStore';
 import { useTheme } from '../../store/useThemeStore';
@@ -50,7 +50,8 @@ interface DebtListScreenProps {
 export function DebtListScreen({ embedded = false }: DebtListScreenProps = {}) {
     const navigation = useNavigation<TransactionNavigationProp<'DebtList'>>();
     const { colors } = useTheme();
-    const { contentBottomSpacing } = useScreenLayout();
+    const reducedMotion = useReducedMotion();
+    const { contentBottomSpacing } = useScreenLayout({ hasTabBar: embedded });
     const styles = React.useMemo(() => getStyles(colors), [colors]);
     const { debts, isLoading, summary, loadDebts, loadSummary } = useDebtStore();
     const [filterTab, setFilterTab] = useState<FilterTab>('all');
@@ -111,17 +112,9 @@ export function DebtListScreen({ embedded = false }: DebtListScreenProps = {}) {
             ? { style: styles.embeddedRoot }
             : { topInset: false, bottomInset: true, surfaceVariant: 'alt' as const };
 
-    return (
-        <Root {...rootProps}>
-            {Header}
-
-            <ScrollView
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={[styles.content, { paddingBottom: contentBottomSpacing }]}
-                refreshControl={
-                    <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
-                }
-            >
+    const listHeader = useMemo(
+        () => (
+            <View style={{ gap: 18, marginBottom: 14 }}>
                 {/* MOT-3: urutan masuk lewat <Reveal> — hero → blok filter. */}
                 <Reveal index={0}>
                     <HeroSummaryCard
@@ -168,41 +161,57 @@ export function DebtListScreen({ embedded = false }: DebtListScreenProps = {}) {
                         ]}
                     />
                 </Reveal>
+            </View>
+        ),
+        [activeDebtCount, activeReceivableCount, debts.length, filterTab, overdueCount, paidCount, styles.filterBlock, summary?.activeCount, summary?.totalDebt, summary?.totalReceivable],
+    );
 
-                {isLoading && !refreshing ? (
-                    <View style={styles.listWrap}>
-                        <View style={styles.skeletonPlaceholder} />
-                        <View style={styles.skeletonPlaceholder} />
-                    </View>
-                ) : visibleDebts.length === 0 ? (
-                    // MOT-3: empty state — fade sederhana tanpa gerak.
-                    <Reveal preset="fade">
-                        <EmptyState
-                            icon={filterTab === 'paid' ? 'check-circle-outline' : 'hand-coin-outline'}
-                            title={EMPTY_COPY[filterTab].title}
-                            description={EMPTY_COPY[filterTab].description}
-                            actionLabel={filterTab === 'paid' ? undefined : 'Catat utang'}
-                            onAction={
-                                filterTab === 'paid' ? undefined : () => navigation.navigate('AddDebt')
-                            }
+    return (
+        <Root {...rootProps}>
+            {Header}
+
+            <FlatList
+                data={isLoading && !refreshing ? [] : visibleDebts}
+                keyExtractor={(item) => item.id}
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={[styles.content, { paddingBottom: contentBottomSpacing }]}
+                refreshControl={
+                    <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />
+                }
+                ListHeaderComponent={listHeader}
+                ItemSeparatorComponent={() => <View style={{ height: 12 }} />}
+                ListEmptyComponent={
+                    isLoading && !refreshing ? (
+                        <View style={styles.listWrap}>
+                            <View style={styles.skeletonPlaceholder} />
+                            <View style={styles.skeletonPlaceholder} />
+                        </View>
+                    ) : (
+                        <Reveal preset="fade">
+                            <EmptyState
+                                icon={filterTab === 'paid' ? 'check-circle-outline' : 'hand-coin-outline'}
+                                title={EMPTY_COPY[filterTab].title}
+                                description={EMPTY_COPY[filterTab].description}
+                                actionLabel={filterTab === 'paid' ? undefined : 'Catat utang'}
+                                onAction={
+                                    filterTab === 'paid' ? undefined : () => navigation.navigate('AddDebt')
+                                }
+                            />
+                        </Reveal>
+                    )
+                }
+                renderItem={({ item: debt, index }) => (
+                    <Animated.View
+                        layout={listLayout({ reduced: reducedMotion })}
+                        entering={listItemIn(index, { reduced: reducedMotion })}
+                    >
+                        <DebtCard
+                            debt={debt}
+                            onPress={() => navigation.navigate('DebtDetail', { debtId: debt.id })}
                         />
-                    </Reveal>
-                ) : (
-                    /* MOT-7: pergantian penyaring (item masuk/keluar) berpindah
-                        halus — layout bertoken di wadah daftar, entri item lewat
-                        <Reveal preset="listItem"> di setiap kartu. */
-                    <Animated.View style={styles.listWrap} layout={listLayout()}>
-                        {visibleDebts.map((debt, index) => (
-                            <Reveal key={debt.id} preset="listItem" index={index}>
-                                <DebtCard
-                                    debt={debt}
-                                    onPress={() => navigation.navigate('DebtDetail', { debtId: debt.id })}
-                                />
-                            </Reveal>
-                        ))}
                     </Animated.View>
                 )}
-            </ScrollView>
+            />
         </Root>
     );
 }

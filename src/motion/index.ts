@@ -32,7 +32,7 @@ import {
     withSpring,
     withTiming,
 } from 'react-native-reanimated';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Motion as BaseMotion } from '../constants/theme';
 import { useThemeStore } from '../store/useThemeStore';
 import { Ease } from './ease';
@@ -124,7 +124,10 @@ export function useReducedMotion(): boolean {
                 handler: (event: unknown) => void
             ) => { remove: () => void } | undefined;
             sub = addListener?.('reduceMotionChanged', (event) => {
-                const enabled = (event as { reduceMotionEnabled?: boolean })?.reduceMotionEnabled;
+                const enabled =
+                    typeof event === 'boolean'
+                        ? event
+                        : (event as { reduceMotionEnabled?: boolean })?.reduceMotionEnabled;
                 if (typeof enabled === 'boolean' && mounted) {
                     setSystemReduced(enabled);
                 }
@@ -145,11 +148,11 @@ export function useReducedMotion(): boolean {
 // withSequence() Reanimated menjalankan nilai-nilai ini secara berurutan.
 export function useShake() {
     const offset = useSharedValue(0);
-    const running = useRef(false);
+    const running = useSharedValue(false);
 
     const trigger = () => {
-        if (running.current) return;
-        running.current = true;
+        if (running.value) return;
+        running.value = true;
         offset.value = withSequence(
             withTiming(-8, { duration: 50, easing: Easing.inOut(Easing.quad) }),
             withTiming(8, { duration: 50, easing: Easing.inOut(Easing.quad) }),
@@ -157,16 +160,14 @@ export function useShake() {
             withTiming(6, { duration: 50, easing: Easing.inOut(Easing.quad) }),
             withTiming(-3, { duration: 50, easing: Easing.inOut(Easing.quad) }),
             withTiming(3, { duration: 50, easing: Easing.inOut(Easing.quad) }),
-            withTiming(0, { duration: 50, easing: Easing.inOut(Easing.quad) }, (finished) => {
-                if (finished) running.current = false;
+            withTiming(0, { duration: 50, easing: Easing.inOut(Easing.quad) }, () => {
+                running.value = false;
             })
         );
     };
 
-    // Kembalikan offset ke 0 seketika tanpa animasi. Dipakai sebelum memicu
-    // shake berikutnya supaya posisi sisa dari shake sebelumnya tidak menambah
-    // amplitudo (PRD §9.3 #7: keyframes harus selalu mulai dari 0).
     const reset = () => {
+        running.value = false;
         offset.value = 0;
     };
 
@@ -198,9 +199,14 @@ export function useCountUp(target: number, duration: number = MotionTokens.durat
 // di layout, bukan di hook ini.
 export function usePressScale(pressed: boolean) {
     const scale = useSharedValue(1);
+    const reduced = useReducedMotion();
     useEffect(() => {
+        if (reduced) {
+            scale.value = 1;
+            return;
+        }
         scale.value = withSpring(pressed ? 0.97 : 1, MotionTokens.spring.snappy);
-    }, [pressed, scale]);
+    }, [pressed, reduced, scale]);
     return scale;
 }
 

@@ -154,6 +154,7 @@ export function SparklineBentoTile({
                                     accessibilityState={{ selected: active }}
                                     accessibilityLabel={`Rentang ${item}`}
                                     accessibilityHint="Ubah rentang grafik arus kas"
+                                    hitSlop={8}
                                     // HOME-5: screen reader diumumkan pergantian rentang.
                                     onPressIn={() =>
                                         AccessibilityInfo.announceForAccessibility(
@@ -236,8 +237,8 @@ const styles = StyleSheet.create({
         gap: 2,
     },
     segmentItem: {
-        minWidth: 40,
-        minHeight: 28,
+        minWidth: 44,
+        minHeight: 36,
         alignItems: 'center',
         justifyContent: 'center',
         borderRadius: BorderRadius.full,

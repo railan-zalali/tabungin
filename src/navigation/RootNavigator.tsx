@@ -14,7 +14,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuthStore } from '../store/useAuthStore';
 import { useProfileStore } from '../store/useProfileStore';
-import { useTheme } from '../store/useThemeStore';
+import { useTheme, useThemeStore } from '../store/useThemeStore';
 import { useRecurringAutoGenerator } from '../hooks/useRecurringAutoGenerator';
 import { usePushNotifications } from '../hooks/usePushNotifications';
 import { fetchDebts } from '../database/debtQueries';
@@ -54,8 +54,16 @@ const Screen = {
 
 export function RootNavigator() {
     const { isLoggedIn, loadSession, isLoading, biometricEnabled, authenticateWithBiometric, logout } = useAuthStore();
+    const hasSeenOnboarding = useThemeStore((state) => state.hasSeenOnboarding);
+    const setHasSeenOnboarding = useThemeStore((state) => state.setHasSeenOnboarding);
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
+
+    useEffect(() => {
+        if (isLoggedIn && !hasSeenOnboarding) {
+            setHasSeenOnboarding(true);
+        }
+    }, [hasSeenOnboarding, isLoggedIn, setHasSeenOnboarding]);
 
     // Menjalankan auto-generator jika user login
     useRecurringAutoGenerator();
@@ -156,6 +164,7 @@ export function RootNavigator() {
                 </Text>
                 <TouchableOpacity
                     style={[styles.unlockButton, { backgroundColor: colors.primary }]}
+                    disabled={isAuthenticating}
                     onPress={async () => {
                         setIsAuthenticating(true);
                         isAuthenticatingRef.current = true;
@@ -195,7 +204,10 @@ export function RootNavigator() {
     }
 
     return (
-        <Stack.Navigator screenOptions={{ headerShown: false, animation: 'fade' }}>
+        <Stack.Navigator
+            initialRouteName={!isLoggedIn && hasSeenOnboarding ? 'Login' : undefined}
+            screenOptions={{ headerShown: false, animation: 'fade' }}
+        >
             {!isLoggedIn ? (
                 <>
                     <Stack.Screen name="Onboarding" component={Screen.Onboarding} />

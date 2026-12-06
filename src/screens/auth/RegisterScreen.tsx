@@ -6,7 +6,6 @@ import { BorderRadius } from '../../constants/theme';
 import { HapticPattern } from '../../utils/hapticPatterns';
 import { seedFromOnboarding } from '../../utils/onboardingSeed';
 import { FontFamily, FontSize } from '../../constants/typography';
-import { Colors } from '../../constants/colors';
 import { AuthScreenLayout } from '../../components/common/AuthScreenLayout';
 import { FormSection } from '../../components/common/FormSection';
 import { StatePanel } from '../../components/common/StatePanel';
@@ -22,7 +21,7 @@ import {
 } from '../../utils/validation';
 import type { RootStackParamList } from '../../types/navigation';
 
-function getStrength(password: string) {
+function getStrength(password: string, colors: ReturnType<typeof useTheme>['colors']) {
     let score = 0;
     if (password.length >= 8) score += 1;
     if (password.length >= 12) score += 1;
@@ -30,9 +29,9 @@ function getStrength(password: string) {
     if (/\d/.test(password)) score += 1;
     if (/[^a-zA-Z0-9]/.test(password)) score += 1;
 
-    if (score <= 2) return { label: 'Perlu diperkuat', color: Colors.danger, width: '36%' as const };
-    if (score <= 3) return { label: 'Sudah cukup', color: Colors.warning, width: '68%' as const };
-    return { label: 'Kuat', color: Colors.success, width: '100%' as const };
+    if (score <= 2) return { label: 'Perlu diperkuat', color: colors.danger, width: '36%' as const };
+    if (score <= 3) return { label: 'Sudah cukup', color: colors.warning, width: '68%' as const };
+    return { label: 'Kuat', color: colors.success, width: '100%' as const };
 }
 
 export function RegisterScreen() {
@@ -48,7 +47,7 @@ export function RegisterScreen() {
     const [confirmPassword, setConfirmPassword] = useState('');
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [isLoading, setIsLoading] = useState(false);
-    const strength = useMemo(() => getStrength(password), [password]);
+    const strength = useMemo(() => getStrength(password, colors), [colors, password]);
 
     const clearError = (field: string) => {
         setErrors((prev) => {

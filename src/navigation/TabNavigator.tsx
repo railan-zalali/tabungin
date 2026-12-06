@@ -2,6 +2,7 @@ import { HapticPattern } from '../utils/hapticPatterns';
 import React, { useCallback } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Platform } from 'react-native';
 import { createBottomTabNavigator, type BottomTabBarProps } from '@react-navigation/bottom-tabs';
+import { getFocusedRouteNameFromRoute } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Animated, {
     useAnimatedStyle,
@@ -17,7 +18,9 @@ import { Layout } from '../constants/layout';
 import type { TabParamList } from '../types/navigation';
 import { useTransactionStore } from '../store/useTransactionStore';
 import { useWalletStore } from '../store/useWalletStore';
+import { useReducedMotion } from '../motion';
 import { useTheme } from '../store/useThemeStore';
+import { useKeyboardVisible } from '../hooks/useKeyboardVisible';
 
 import { DashboardScreen } from '../screens/dashboard/DashboardScreen';
 import { TransactionStackNavigator } from './TransactionStackNavigator';
@@ -76,6 +79,19 @@ export const TAB_META: Record<
     },
 };
 
+const ROOT_TAB_SCREENS: Partial<Record<TabRouteName, string>> = {
+    Transactions: 'TransactionList',
+    Targets: 'TargetHub',
+};
+
+function shouldShowTabBar(route?: BottomTabBarProps['state']['routes'][number]): boolean {
+    if (!route) return true;
+    const expectedRoot = ROOT_TAB_SCREENS[route.name as TabRouteName];
+    if (!expectedRoot) return true;
+    const nestedRoute = getFocusedRouteNameFromRoute(route);
+    return !nestedRoute || nestedRoute === expectedRoot;
+}
+
 function resolveAccentColor(colors: ReturnType<typeof useTheme>['colors'], accent: (typeof TAB_META)[TabRouteName]['accent']) {
     switch (accent) {
         case 'success':
@@ -100,18 +116,25 @@ function TabBarButton({
     onPress: () => void;
 }) {
     const { colors, motion, hapticEnabled } = useTheme();
+    const reducedMotion = useReducedMotion();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
     const meta = TAB_META[routeName];
     const accentColor = resolveAccentColor(colors, meta.accent);
     const scale = useSharedValue(isFocused ? 1 : 0.96);
-    const lift = useSharedValue(isFocused ? -4 : 0);
+    const lift = useSharedValue(isFocused ? -1.5 : 0);
     const glow = useSharedValue(isFocused ? 1 : 0);
 
     React.useEffect(() => {
+        if (reducedMotion) {
+            scale.value = withTiming(1, { duration: motion.duration.reduce });
+            lift.value = withTiming(0, { duration: motion.duration.reduce });
+            glow.value = withTiming(isFocused ? 1 : 0, { duration: motion.duration.reduce });
+            return;
+        }
         scale.value = withSpring(isFocused ? 1 : 0.97, motion.spring.snappy);
-        lift.value = withSpring(isFocused ? -5 : 0, motion.spring.lift);
+        lift.value = withSpring(isFocused ? -1.5 : 0, motion.spring.lift);
         glow.value = withTiming(isFocused ? 1 : 0, { duration: motion.duration.normal });
-    }, [glow, isFocused, lift, motion.duration.normal, motion.spring.lift, motion.spring.snappy, scale]);
+    }, [glow, isFocused, lift, motion.duration.normal, motion.duration.reduce, motion.spring.lift, motion.spring.snappy, reducedMotion, scale]);
 
     const animatedStyle = useAnimatedStyle(() => ({
         transform: [{ translateY: lift.value }, { scale: scale.value }],
@@ -149,7 +172,7 @@ function TabBarButton({
                 <View style={[styles.iconWrap, isFocused && { backgroundColor: `${accentColor}18` }]}>
                     <MaterialCommunityIcons
                         name={(isFocused ? meta.activeIcon : meta.icon) as any}
-                        size={22}
+                        size={20}
                         color={isFocused ? accentColor : colors.textSecondary}
                     />
                 </View>
@@ -176,20 +199,25 @@ function TabBarButton({
  */
 function QuickAddCenterButton({ onPress }: { onPress: () => void }) {
     const { colors, hapticEnabled } = useTheme();
+    const reducedMotion = useReducedMotion();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
     const scale = useSharedValue(1);
 
     const pressIn = useCallback(() => {
+        if (reducedMotion) return;
         scale.value = withSpring(0.94, { damping: 14, stiffness: 240 });
-    }, [scale]);
+    }, [reducedMotion, scale]);
 
     const pressOut = useCallback(() => {
+        if (reducedMotion) return;
         scale.value = withSpring(1, { damping: 14, stiffness: 240 });
-    }, [scale]);
+    }, [reducedMotion, scale]);
 
     // Hanya `transform` yang dianimasikan (PRD §9.5).
+    // Tombol [+] diposisikan sejajar di tengah dock agar tidak menabrak
+    // CommandBar atau konten di atas menu bar.
     const animatedStyle = useAnimatedStyle(() => ({
-        transform: [{ translateY: -14 }, { scale: scale.value }],
+        transform: [{ scale: scale.value }],
     }));
 
     return (
@@ -216,7 +244,7 @@ function QuickAddCenterButton({ onPress }: { onPress: () => void }) {
                         },
                     ]}
                 >
-                    <MaterialCommunityIcons name="plus" size={28} color={colors.textInverse} />
+                    <MaterialCommunityIcons name="plus" size={26} color={colors.textInverse} />
                 </TouchableOpacity>
             </Animated.View>
         </View>
@@ -226,15 +254,19 @@ function QuickAddCenterButton({ onPress }: { onPress: () => void }) {
 function CustomTabBar({ state, navigation }: BottomTabBarProps) {
     const insets = useSafeAreaInsets();
     const { colors } = useTheme();
+    const keyboardVisible = useKeyboardVisible();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
     const [quickAddOpen, setQuickAddOpen] = React.useState(false);
+
+    const activeRoute = state.routes[state.index];
+    const hideTabBar = keyboardVisible || !shouldShowTabBar(activeRoute);
 
     const routes = state.routes.filter((route) => route.name in TAB_META);
     // [+] diletakkan di tengah (PRD §7.1): 2 tab kiri, sisanya di kanan.
     const splitIndex = Math.ceil(routes.length / 2);
 
-    const renderTab = (route: (typeof routes)[number], index: number) => {
-        const isFocused = state.index === index;
+    const renderTab = (route: (typeof routes)[number]) => {
+        const isFocused = state.routes[state.index]?.key === route.key;
         const onPress = () => {
             const event = navigation.emit({
                 type: 'tabPress',
@@ -259,20 +291,22 @@ function CustomTabBar({ state, navigation }: BottomTabBarProps) {
 
     return (
         <View pointerEvents="box-none" style={styles.tabBarOuter}>
-            <View style={[styles.tabBarShell, { paddingBottom: Math.max(insets.bottom, Layout.footerSpacing) }]}>
-                <LinearGradient
-                    colors={[colors.tabBarGlass, colors.surfaceGlass]}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                    style={styles.tabBar}
-                >
-                    {routes.slice(0, splitIndex).map(renderTab)}
+            {!hideTabBar ? (
+                <View style={[styles.tabBarShell, { paddingBottom: Math.max(insets.bottom, Layout.tabBarBottomSpacing) }]}>
+                    <LinearGradient
+                        colors={[colors.tabBarGlass, colors.surfaceGlass]}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 1 }}
+                        style={styles.tabBar}
+                    >
+                        {routes.slice(0, splitIndex).map(renderTab)}
 
-                    <QuickAddCenterButton onPress={() => setQuickAddOpen(true)} />
+                        <QuickAddCenterButton onPress={() => setQuickAddOpen(true)} />
 
-                    {routes.slice(splitIndex).map(renderTab)}
-                </LinearGradient>
-            </View>
+                        {routes.slice(splitIndex).map(renderTab)}
+                    </LinearGradient>
+                </View>
+            ) : null}
 
             <QuickAddSheet
                 visible={quickAddOpen}
@@ -300,9 +334,13 @@ function CustomTabBar({ state, navigation }: BottomTabBarProps) {
     );
 }
 
+const renderCustomTabBar = (props: BottomTabBarProps) => <CustomTabBar {...props} />;
+
 export function TabNavigator() {
-    const { initRealtime: initTxRealtime, stopRealtime: stopTxRealtime } = useTransactionStore();
-    const { initRealtime: initWalletRealtime, stopRealtime: stopWalletRealtime } = useWalletStore();
+    const initTxRealtime = useTransactionStore((state) => state.initRealtime);
+    const stopTxRealtime = useTransactionStore((state) => state.stopRealtime);
+    const initWalletRealtime = useWalletStore((state) => state.initRealtime);
+    const stopWalletRealtime = useWalletStore((state) => state.stopRealtime);
 
     React.useEffect(() => {
         initTxRealtime();
@@ -316,7 +354,7 @@ export function TabNavigator() {
 
     return (
         <Tab.Navigator
-            tabBar={(props) => <CustomTabBar {...props} />}
+            tabBar={renderCustomTabBar}
             screenOptions={{
                 headerShown: false,
                 tabBarShowLabel: false,
@@ -338,6 +376,7 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
             left: 0,
             right: 0,
             bottom: 0,
+            zIndex: 30,
         },
         tabBarShell: {
             paddingHorizontal: Spacing.base,
@@ -346,79 +385,78 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'space-between',
-            paddingHorizontal: 12,
-            paddingTop: 12,
-            paddingBottom: 6,
-            borderRadius: BorderRadius['5xl'],
+            height: Layout.tabBarHeight,
+            paddingHorizontal: 8,
+            paddingVertical: 6,
+            borderRadius: BorderRadius['4xl'],
             borderWidth: 1,
-            borderColor: colors.energeticBorder,
+            borderColor: colors.border,
             shadowColor: colors.shadowColor,
-            shadowOffset: { width: 0, height: 14 },
-            shadowOpacity: Platform.OS === 'ios' ? 0.14 : 0.22,
-            shadowRadius: 28,
-            elevation: 16,
+            shadowOffset: { width: 0, height: 10 },
+            shadowOpacity: Platform.OS === 'ios' ? 0.14 : 0.2,
+            shadowRadius: 22,
+            elevation: 14,
             backgroundColor: colors.tabBarGlass,
-            minHeight: Layout.tabBarHeight,
         },
         pressable: {
             flex: 1,
         },
-centerSlot: {
-            width: 64,
+        centerSlot: {
+            width: 58,
             alignItems: 'center',
             justifyContent: 'center',
         },
-fab: {
-            width: 52,
-            height: 52,
+        fab: {
+            width: 48,
+            height: 48,
             borderRadius: BorderRadius.full,
             alignItems: 'center',
             justifyContent: 'center',
-            borderWidth: 3,
-            shadowOffset: { width: 0, height: 6 },
-            shadowOpacity: 0.24,
-            shadowRadius: 12,
-            elevation: 8,
+            borderWidth: 2,
+            shadowOffset: { width: 0, height: 4 },
+            shadowOpacity: 0.2,
+            shadowRadius: 8,
+            elevation: 6,
         },
         tabButton: {
-            minHeight: 66,
+            height: 54,
             alignItems: 'center',
             justifyContent: 'center',
-            gap: 6,
-            borderRadius: BorderRadius['4xl'],
+            gap: 2,
+            borderRadius: BorderRadius['3xl'],
             overflow: 'hidden',
-            paddingHorizontal: 6,
-            paddingVertical: 10,
+            paddingHorizontal: 4,
+            paddingVertical: 4,
             position: 'relative',
         },
         activeGlow: {
             ...StyleSheet.absoluteFillObject,
-            borderRadius: BorderRadius['4xl'],
+            borderRadius: BorderRadius['3xl'],
         },
         activeIndicator: {
             position: 'absolute',
             top: 0,
             alignSelf: 'center',
-            width: 26,
-            height: 4,
+            width: 22,
+            height: 3,
             borderBottomLeftRadius: BorderRadius.sm,
             borderBottomRightRadius: BorderRadius.sm,
         },
         iconWrap: {
-            width: 40,
-            height: 40,
-            borderRadius: BorderRadius['2xl'],
+            width: 32,
+            height: 32,
+            borderRadius: BorderRadius.xl,
             alignItems: 'center',
             justifyContent: 'center',
         },
         tabLabel: {
             fontFamily: FontFamily.bodyMedium,
-            fontSize: 11,
+            fontSize: FontSize.label,
+            lineHeight: 14,
             textAlign: 'center',
-            letterSpacing: 0.15,
+            letterSpacing: 0.1,
         },
         tabLabelFocused: {
             fontFamily: FontFamily.bodyBold,
-            fontSize: FontSize.caption,
         },
     });

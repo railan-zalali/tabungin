@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { FlatList, RefreshControl, StyleSheet, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Animated from 'react-native-reanimated';
 import { BorderRadius } from '../../constants/theme';
 import { useScreenLayout } from '../../hooks/useScreenLayout';
@@ -21,7 +20,7 @@ import { SectionHeader } from '../../components/common/SectionHeader';
 import { SegmentedControl } from '../../components/common/SegmentedControl';
 import { SavingGoalCard } from '../../components/saving/SavingGoalCard';
 import { SavingGoalCardSkeleton } from '../../components/common/SkeletonLoader';
-import { listLayout } from '../../motion';
+import { listLayout, listItemIn, useReducedMotion } from '../../motion';
 import type { SavingNavigationProp } from '../../types/navigation';
 
 type FilterTab = 'all' | 'personal' | 'shared' | 'completed';
@@ -41,7 +40,8 @@ interface SavingListScreenProps {
 export function SavingListScreen({ embedded = false }: SavingListScreenProps = {}) {
     const navigation = useNavigation<SavingNavigationProp<'SavingList'>>();
     const { colors } = useTheme();
-    const { contentBottomSpacing } = useScreenLayout();
+    const reducedMotion = useReducedMotion();
+    const { contentBottomSpacing } = useScreenLayout({ hasTabBar: embedded });
     const styles = React.useMemo(() => getStyles(colors), [colors]);
     const { goals, isLoading, loadGoals } = useSavingStore();
     const { wallets, loadWallets } = useWalletStore();
@@ -116,15 +116,9 @@ export function SavingListScreen({ embedded = false }: SavingListScreenProps = {
     const Root = embedded ? View : ScreenShell;
     const rootProps = embedded ? { style: styles.embeddedRoot } : { topInset: false, bottomInset: true, surfaceVariant: 'alt' as const };
 
-    return (
-        <Root {...rootProps}>
-            {Header}
-
-            <ScrollView
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={[styles.content, { paddingBottom: contentBottomSpacing }]}
-                refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
-            >
+    const listHeader = useMemo(
+        () => (
+            <View style={{ gap: 18, marginBottom: 14 }}>
                 <Reveal index={0}>
                     <HeroSummaryCard
                         eyebrow="Ringkasan Progres"
@@ -164,50 +158,66 @@ export function SavingListScreen({ embedded = false }: SavingListScreenProps = {
                         <ContextBadge icon="check-circle-outline" label="Selesai" tone="success" />
                     </View>
                 </Reveal>
+            </View>
+        ),
+        [activeGoalsCount, completedGoalsCount, filterTab, goals.length, personalGoalsCount, sharedGoalsCount, styles.filterBlock, styles.legendRow, totalSaved, totalTarget],
+    );
 
-                {isLoading && !refreshing ? (
-                    <View style={styles.listWrap}>
-                        <SavingGoalCardSkeleton />
-                        <SavingGoalCardSkeleton />
-                    </View>
-                ) : filteredGoals.length === 0 ? (
-                    <Reveal preset="fade" style={styles.emptyWrap}>
-                        <EmptyState
-                            icon={filterTab === 'completed' ? 'check-circle-outline' : 'piggy-bank-outline'}
-                            title={
-                                filterTab === 'completed'
-                                    ? 'Belum ada target selesai'
-                                    : filterTab === 'shared'
-                                        ? 'Belum ada target bersama'
-                                        : filterTab === 'personal'
-                                            ? 'Belum ada target personal'
-                                            : 'Belum ada target'
-                            }
-                            description={
-                                filterTab === 'shared'
-                                    ? 'Target dari dompet bersama akan muncul di sini dengan konteks ownership yang lebih jelas.'
-                                    : 'Buat satu target utama dulu supaya progres dan simulasi tabungan mulai terasa berguna.'
-                            }
-                            actionLabel={filterTab === 'completed' ? undefined : 'Buat target'}
-                            onAction={filterTab === 'completed' ? undefined : () => navigation.navigate('AddSavingGoal')}
+    return (
+        <Root {...rootProps}>
+            {Header}
+
+            <FlatList
+                data={isLoading && !refreshing ? [] : filteredGoals}
+                keyExtractor={(item) => item.goal.id}
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={[styles.content, { paddingBottom: contentBottomSpacing }]}
+                refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
+                ListHeaderComponent={listHeader}
+                ItemSeparatorComponent={() => <View style={{ height: 12 }} />}
+                ListEmptyComponent={
+                    isLoading && !refreshing ? (
+                        <View style={styles.listWrap}>
+                            <SavingGoalCardSkeleton />
+                            <SavingGoalCardSkeleton />
+                        </View>
+                    ) : (
+                        <Reveal preset="fade" style={styles.emptyWrap}>
+                            <EmptyState
+                                icon={filterTab === 'completed' ? 'check-circle-outline' : 'piggy-bank-outline'}
+                                title={
+                                    filterTab === 'completed'
+                                        ? 'Belum ada target selesai'
+                                        : filterTab === 'shared'
+                                            ? 'Belum ada target bersama'
+                                            : filterTab === 'personal'
+                                                ? 'Belum ada target personal'
+                                                : 'Belum ada target'
+                                }
+                                description={
+                                    filterTab === 'shared'
+                                        ? 'Target dari dompet bersama akan muncul di sini dengan konteks ownership yang lebih jelas.'
+                                        : 'Buat satu target utama dulu supaya progres dan simulasi tabungan mulai terasa berguna.'
+                                }
+                                actionLabel={filterTab === 'completed' ? undefined : 'Buat target'}
+                                onAction={filterTab === 'completed' ? undefined : () => navigation.navigate('AddSavingGoal')}
+                            />
+                        </Reveal>
+                    )
+                }
+                renderItem={({ item: { goal }, index }) => (
+                    <Animated.View
+                        layout={listLayout({ reduced: reducedMotion })}
+                        entering={listItemIn(index, { reduced: reducedMotion })}
+                    >
+                        <SavingGoalCard
+                            goal={goal}
+                            onPress={() => navigation.navigate('SavingDetail', { goalId: goal.id })}
+                            onAddSaving={() => navigation.navigate('SavingDetail', { goalId: goal.id })}
                         />
-                    </Reveal>
-                ) : (
-                    // Container list MOT-7: layout={listLayout()} untuk transisi
-                    // penyisipan/penghapusan; entri item lewat <Reveal listItem>.
-                    <Animated.View style={styles.listWrap} layout={listLayout()}>
-                        {filteredGoals.map(({ goal }, index) => (
-                            <Reveal key={goal.id} preset="listItem" index={index}>
-                                <SavingGoalCard
-                                    goal={goal}
-                                    onPress={() => navigation.navigate('SavingDetail', { goalId: goal.id })}
-                                    onAddSaving={() => navigation.navigate('SavingDetail', { goalId: goal.id })}
-                                />
-                            </Reveal>
-                        ))}
                     </Animated.View>
                 )}
-            </ScrollView>
+            />
         </Root>
     );
 }

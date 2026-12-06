@@ -1,3 +1,4 @@
+import { useEffect, useMemo } from 'react';
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -18,11 +19,10 @@ interface ThemeState {
     followSystem: boolean;
     /** PRD SET-2 — toggle "Tampilkan command bar" (default aktif). */
     showCommandBar: boolean;
-    /**
-     * PRD SET-2 — toggle "Kurangi gerakan". Menghormati mode reduced-motion
-     * sistem (`AccessibilityInfo`) DAN preferensi pengguna di sini.
-     */
+    /** PRD SET-2 — toggle "Kurangi gerakan". */
     reduceMotion: boolean;
+    /** Menandai pengguna pernah melewati onboarding (hindari mengulang saat logout). */
+    hasSeenOnboarding: boolean;
 
     setMode: (mode: ThemeMode) => void;
     setTextSize: (size: TextSize) => void;
@@ -30,6 +30,7 @@ interface ThemeState {
     setFollowSystem: (follow: boolean) => void;
     setShowCommandBar: (show: boolean) => void;
     setReduceMotion: (reduce: boolean) => void;
+    setHasSeenOnboarding: (seen: boolean) => void;
 }
 
 export const useThemeStore = create<ThemeState>()(
@@ -41,6 +42,7 @@ export const useThemeStore = create<ThemeState>()(
             followSystem: false,
             showCommandBar: true,
             reduceMotion: false,
+            hasSeenOnboarding: false,
 
             setMode: (mode) => set({ mode, followSystem: false }),
             setTextSize: (textSize) => set({ textSize }),
@@ -55,6 +57,7 @@ export const useThemeStore = create<ThemeState>()(
             },
             setShowCommandBar: (showCommandBar) => set({ showCommandBar }),
             setReduceMotion: (reduceMotion) => set({ reduceMotion }),
+            setHasSeenOnboarding: (hasSeenOnboarding) => set({ hasSeenOnboarding }),
         }),
         {
             name: 'theme-storage',
@@ -81,9 +84,7 @@ export const useThemeStore = create<ThemeState>()(
 Appearance.addChangeListener(({ colorScheme }) => {
     const { followSystem } = useThemeStore.getState();
     if (followSystem) {
-        useThemeStore.getState().setMode(colorScheme === 'dark' ? 'dark' : 'light');
-        // Jangan menonaktifkan followSystem — override manual saja yang boleh
-        useThemeStore.setState({ followSystem: true });
+        useThemeStore.setState({ mode: colorScheme === 'dark' ? 'dark' : 'light' });
     }
 });
 
@@ -126,122 +127,126 @@ function mix(hexA: string, hexB: string, weight: number) {
 }
 
 export function useTheme() {
-    const { mode, textSize, hapticEnabled } = useThemeStore();
-    const { profiles, activeProfileId } = useProfileStore();
+    const mode = useThemeStore((state) => state.mode);
+    const textSize = useThemeStore((state) => state.textSize);
+    const hapticEnabled = useThemeStore((state) => state.hapticEnabled);
+    const primaryColor = useProfileStore((state) => {
+        const active = state.profiles.find((profile) => profile.id === state.activeProfileId);
+        return active?.color || BaseColors.primary;
+    });
 
     // published ke constants/typography supaya FontSize/LineHeight/Typography
     // ikut skala di seluruh app (lihat catatan di typography.ts).
     setActiveTextScale(textSize);
 
-    const activeProfile = profiles.find((profile) => profile.id === activeProfileId);
-    const primaryColor = activeProfile?.color || BaseColors.primary;
+    // Warna profil berganti → interpolate dari warna lama di useEffect agar tidak
+    // memicu efek samping saat render (Konsep C §C.1.4).
+    useEffect(() => {
+        driveAccentTransition(primaryColor);
+    }, [primaryColor]);
 
-    // Warna profil berganti → interpolate dari warna lama (Konsep C §C.1.4).
-    driveAccentTransition(primaryColor);
     const isDark = mode === 'dark';
-    const neutralBase = isDark ? BaseColors.dark : BaseColors;
-    const primaryDark = mix(primaryColor, isDark ? '#08110D' : '#10231A', isDark ? 0.42 : 0.28);
-    const primarySoft = rgba(primaryColor, isDark ? 0.28 : 0.14);
-    const primaryStrong = rgba(primaryColor, isDark ? 0.4 : 0.2);
-    const surfaceGlass = neutralBase.surfaceGlass;
-    const shadowColor = isDark ? 'rgba(0, 0, 0, 0.58)' : 'rgba(15, 23, 20, 0.16)';
 
-    const colors = {
-        ...BaseColors,
-        primary: primaryColor,
-        primaryDark,
-        primaryLight: primarySoft,
-        primaryBg: mix(primaryColor, neutralBase.surface, isDark ? 0.18 : 0.08),
-        background: neutralBase.background,
-        backgroundAlt: neutralBase.backgroundAlt,
-        backgroundCanvas: neutralBase.backgroundCanvas,
-        surface: neutralBase.surface,
-        surfaceAlt: neutralBase.surfaceAlt,
-        surfaceElevated: neutralBase.surfaceElevated,
-        surfaceCard: neutralBase.surfaceCard,
-        surfaceGlass,
-        surfaceInset: neutralBase.surfaceInset,
-        surfaceMuted: neutralBase.surfaceMuted,
-        textPrimary: neutralBase.textPrimary,
-        textSecondary: neutralBase.textSecondary,
-        textTertiary: neutralBase.textTertiary,
-        textDisabled: neutralBase.textDisabled,
-        border: neutralBase.border,
-        borderStrong: neutralBase.borderStrong,
-        divider: neutralBase.divider,
-        overlay: neutralBase.overlay,
-        overlayLight: neutralBase.overlayLight,
-        shadowColor,
-        textInverse: neutralBase.textInverse ?? BaseColors.textInverse,
-        success: BaseColors.success,
-        warning: BaseColors.warning,
-        danger: BaseColors.danger,
-        info: BaseColors.info,
-        successBg: isDark ? BaseColors.dark.successBg : BaseColors.successBg,
-        warningBg: isDark ? BaseColors.dark.warningBg : BaseColors.warningBg,
-        dangerBg: isDark ? BaseColors.dark.dangerBg : BaseColors.dangerBg,
-        infoBg: isDark ? BaseColors.dark.infoBg : BaseColors.infoBg,
-        successLight: rgba(BaseColors.success, isDark ? 0.28 : 0.16),
-        warningLight: rgba(BaseColors.warning, isDark ? 0.28 : 0.16),
-        dangerLight: rgba(BaseColors.danger, isDark ? 0.28 : 0.16),
-        infoLight: rgba(BaseColors.info, isDark ? 0.28 : 0.16),
-        glassStroke: isDark ? rgba('#FFFFFF', 0.08) : rgba(BaseColors.border, 0.88),
-        glassTint: surfaceGlass,
-        // Overlay putih transparan — hanya dipakai di atas surface berwarna/gradien
-        // (hero card, gradient header). Konsisten di light & dark karena gradien
-        // primary sama di kedua mode.
-        heroGlow: 'rgba(255,255,255,0.10)',
-        heroOverlaySoft: 'rgba(255,255,255,0.14)',
-        heroStroke: 'rgba(255,255,255,0.16)',
-        onHeroMuted: 'rgba(255,255,255,0.82)',
-        heroPill: 'rgba(255,255,255,0.94)',
-        heroStart: mix(primaryColor, isDark ? '#FFFFFF' : neutralBase.surface, isDark ? 0.08 : 0.10),
-        heroEnd: primaryDark,
-        heroSoft: primaryStrong,
-        pageHeader: rgba(neutralBase.surfaceElevated, isDark ? 0.88 : 0.78),
-        heroSurface: mix(primaryColor, neutralBase.surfaceElevated, isDark ? 0.18 : 0.08),
-        heroOverlay: rgba(primaryColor, isDark ? 0.22 : 0.1),
-        panelSurface: neutralBase.surfaceElevated,
-        panelSurfaceAlt: neutralBase.surfaceAlt,
-        interactiveIdle: neutralBase.surface,
-        interactiveActive: mix(primaryColor, neutralBase.surface, isDark ? 0.2 : 0.12),
-        successSurface: isDark ? rgba(BaseColors.success, 0.22) : mix(BaseColors.success, neutralBase.surface, 0.1),
-        warningSurface: isDark ? rgba(BaseColors.warning, 0.22) : mix(BaseColors.warning, neutralBase.surface, 0.12),
-        dangerSurface: isDark ? rgba(BaseColors.danger, 0.22) : mix(BaseColors.danger, neutralBase.surface, 0.1),
-        focusRing: rgba(primaryColor, isDark ? 0.34 : 0.2),
-        stickyHeader: rgba(neutralBase.background, isDark ? 0.92 : 0.88),
-        tabBarGlass: isDark ? rgba('#08110D', 0.94) : rgba('#FFFFFF', 0.94),
-        formFieldBg: isDark ? rgba('#FFFFFF', 0.04) : neutralBase.surface,
-        formFieldError: isDark ? rgba(BaseColors.danger, 0.2) : mix(BaseColors.danger, neutralBase.surface, 0.08),
-        listRowPressed: isDark ? rgba('#FFFFFF', 0.06) : rgba(primaryColor, 0.05),
-        actionTint: mix(primaryColor, isDark ? '#D8FFE8' : '#FFFFFF', isDark ? 0.22 : 0.18),
-        energeticHighlight: isDark ? rgba(BaseColors.warning, 0.18) : 'rgba(255, 149, 0, 0.12)',
-        energeticBorder: isDark ? rgba(BaseColors.warning, 0.3) : 'rgba(255, 149, 0, 0.26)',
-    };
+    const themeBundle = useMemo(() => {
+        const neutralBase = isDark ? BaseColors.dark : BaseColors;
+        const primaryDark = mix(primaryColor, isDark ? '#08110D' : '#064E3B', isDark ? 0.42 : 0.28);
+        const primarySoft = rgba(primaryColor, isDark ? 0.28 : 0.14);
+        const primaryStrong = rgba(primaryColor, isDark ? 0.4 : 0.2);
+        const surfaceGlass = neutralBase.surfaceGlass;
+        const shadowColor = isDark ? 'rgba(0, 0, 0, 0.58)' : 'rgba(15, 23, 20, 0.12)';
 
-    // Token bayangan dari constants/theme.ts, di-tint ke shadowColor tema
-    // supaya dark mode tidak memakai bayangan hitam-terang yang salah.
-    const shadow = {
-        sm: { ...Shadow.sm, shadowColor },
-        md: { ...Shadow.md, shadowColor },
-        lg: { ...Shadow.lg, shadowColor },
-        xl: { ...Shadow.xl, shadowColor },
-    };
+        const colors = {
+            ...BaseColors,
+            primary: primaryColor,
+            primaryDark,
+            primaryLight: primarySoft,
+            primaryBg: mix(primaryColor, neutralBase.surface, isDark ? 0.18 : 0.08),
+            background: neutralBase.background,
+            backgroundAlt: neutralBase.backgroundAlt,
+            backgroundCanvas: neutralBase.backgroundCanvas,
+            surface: neutralBase.surface,
+            surfaceAlt: neutralBase.surfaceAlt,
+            surfaceElevated: neutralBase.surfaceElevated,
+            surfaceCard: neutralBase.surfaceCard,
+            surfaceGlass,
+            surfaceInset: neutralBase.surfaceInset,
+            surfaceMuted: neutralBase.surfaceMuted,
+            textPrimary: neutralBase.textPrimary,
+            textSecondary: neutralBase.textSecondary,
+            textTertiary: neutralBase.textTertiary,
+            textDisabled: neutralBase.textDisabled,
+            border: neutralBase.border,
+            borderStrong: neutralBase.borderStrong,
+            divider: neutralBase.divider,
+            overlay: neutralBase.overlay,
+            overlayLight: neutralBase.overlayLight,
+            shadowColor,
+            textInverse: neutralBase.textInverse ?? BaseColors.textInverse,
+            success: BaseColors.success,
+            warning: BaseColors.warning,
+            danger: BaseColors.danger,
+            info: BaseColors.info,
+            successBg: isDark ? BaseColors.dark.successBg : BaseColors.successBg,
+            warningBg: isDark ? BaseColors.dark.warningBg : BaseColors.warningBg,
+            dangerBg: isDark ? BaseColors.dark.dangerBg : BaseColors.dangerBg,
+            infoBg: isDark ? BaseColors.dark.infoBg : BaseColors.infoBg,
+            successLight: rgba(BaseColors.success, isDark ? 0.28 : 0.16),
+            warningLight: rgba(BaseColors.warning, isDark ? 0.28 : 0.16),
+            dangerLight: rgba(BaseColors.danger, isDark ? 0.28 : 0.16),
+            infoLight: rgba(BaseColors.info, isDark ? 0.28 : 0.16),
+            glassStroke: isDark ? rgba('#FFFFFF', 0.08) : rgba(BaseColors.border, 0.88),
+            glassTint: surfaceGlass,
+            heroGlow: 'rgba(255,255,255,0.10)',
+            heroOverlaySoft: 'rgba(255,255,255,0.14)',
+            heroStroke: 'rgba(255,255,255,0.16)',
+            onHeroMuted: 'rgba(255,255,255,0.88)',
+            heroPill: 'rgba(255,255,255,0.94)',
+            heroStart: mix(primaryColor, isDark ? '#FFFFFF' : neutralBase.surface, isDark ? 0.08 : 0.08),
+            heroEnd: primaryDark,
+            heroSoft: primaryStrong,
+            pageHeader: rgba(neutralBase.surfaceElevated, isDark ? 0.88 : 0.84),
+            heroSurface: mix(primaryColor, neutralBase.surfaceElevated, isDark ? 0.18 : 0.08),
+            heroOverlay: rgba(primaryColor, isDark ? 0.22 : 0.1),
+            panelSurface: neutralBase.surfaceElevated,
+            panelSurfaceAlt: neutralBase.surfaceAlt,
+            interactiveIdle: neutralBase.surface,
+            interactiveActive: mix(primaryColor, neutralBase.surface, isDark ? 0.2 : 0.12),
+            successSurface: isDark ? rgba(BaseColors.success, 0.22) : mix(BaseColors.success, neutralBase.surface, 0.1),
+            warningSurface: isDark ? rgba(BaseColors.warning, 0.22) : mix(BaseColors.warning, neutralBase.surface, 0.12),
+            dangerSurface: isDark ? rgba(BaseColors.danger, 0.22) : mix(BaseColors.danger, neutralBase.surface, 0.1),
+            focusRing: rgba(primaryColor, isDark ? 0.34 : 0.2),
+            stickyHeader: rgba(neutralBase.background, isDark ? 0.92 : 0.9),
+            tabBarGlass: isDark ? rgba('#08110D', 0.94) : rgba('#FFFFFF', 0.96),
+            formFieldBg: isDark ? rgba('#FFFFFF', 0.04) : neutralBase.surface,
+            formFieldError: isDark ? rgba(BaseColors.danger, 0.2) : mix(BaseColors.danger, neutralBase.surface, 0.08),
+            listRowPressed: isDark ? rgba('#FFFFFF', 0.06) : rgba(primaryColor, 0.05),
+            actionTint: mix(primaryColor, isDark ? '#D8FFE8' : '#FFFFFF', isDark ? 0.22 : 0.18),
+            energeticHighlight: isDark ? rgba(BaseColors.warning, 0.18) : 'rgba(180, 83, 9, 0.10)',
+            energeticBorder: isDark ? rgba(BaseColors.warning, 0.3) : 'rgba(180, 83, 9, 0.24)',
+        };
 
-    const gradients = {
-        hero: [colors.heroStart, colors.primary, colors.heroEnd] as const,
-        surface: [colors.surfaceElevated, colors.surfaceGlass] as const,
-        success: [rgba(BaseColors.success, 0.12), rgba(BaseColors.success, 0.03)] as const,
-        warning: [rgba(BaseColors.warning, 0.12), rgba(BaseColors.warning, 0.03)] as const,
-        info: [rgba(BaseColors.info, 0.12), rgba(BaseColors.info, 0.03)] as const,
-        premiumPanel: [colors.panelSurface, colors.surfaceGlass] as const,
-        heroMuted: [colors.heroSurface, colors.surfaceElevated, colors.heroOverlay] as const,
-    };
+        const shadow = {
+            sm: { ...Shadow.sm, shadowColor },
+            md: { ...Shadow.md, shadowColor },
+            lg: { ...Shadow.lg, shadowColor },
+            xl: { ...Shadow.xl, shadowColor },
+        };
+
+        const gradients = {
+            hero: [colors.heroStart, colors.primary, colors.heroEnd] as const,
+            surface: [colors.surfaceElevated, colors.surfaceGlass] as const,
+            success: [rgba(BaseColors.success, 0.12), rgba(BaseColors.success, 0.03)] as const,
+            warning: [rgba(BaseColors.warning, 0.12), rgba(BaseColors.warning, 0.03)] as const,
+            info: [rgba(BaseColors.info, 0.12), rgba(BaseColors.info, 0.03)] as const,
+            premiumPanel: [colors.panelSurface, colors.surfaceGlass] as const,
+            heroMuted: [colors.heroSurface, colors.surfaceElevated, colors.heroOverlay] as const,
+        };
+
+        return { colors, gradients, shadow };
+    }, [isDark, primaryColor]);
 
     return {
-        colors,
-        gradients,
-        shadow,
+        ...themeBundle,
         motion: Motion,
         isDark,
         mode,

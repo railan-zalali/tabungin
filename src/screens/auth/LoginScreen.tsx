@@ -115,7 +115,13 @@ export function LoginScreen() {
                 />
 
                 <View style={styles.optionsRow}>
-                    <TouchableOpacity style={styles.checkRow} onPress={() => setRememberMe((value) => !value)}>
+                    <TouchableOpacity
+                        style={styles.checkRow}
+                        onPress={() => setRememberMe((value) => !value)}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: rememberMe }}
+                        accessibilityLabel="Ingat email saya"
+                    >
                         <MaterialCommunityIcons
                             name={rememberMe ? 'checkbox-marked' : 'checkbox-blank-outline'}
                             size={20}
@@ -124,7 +130,12 @@ export function LoginScreen() {
                         <Text style={styles.checkText}>Ingat email saya</Text>
                     </TouchableOpacity>
 
-                    <TouchableOpacity style={styles.inlineLink} onPress={() => navigation.navigate('ForgotPassword')}>
+                    <TouchableOpacity
+                        style={styles.inlineLink}
+                        onPress={() => navigation.navigate('ForgotPassword')}
+                        accessibilityRole="link"
+                        accessibilityLabel="Lupa password"
+                    >
                         <Text style={styles.inlineLinkText}>Lupa password?</Text>
                     </TouchableOpacity>
                 </View>
@@ -157,6 +168,7 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
             alignItems: 'center',
             gap: 8,
             flex: 1,
+            minHeight: 44,
         },
         checkText: {
             fontFamily: FontFamily.bodyMedium,
@@ -164,7 +176,9 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
             color: colors.textSecondary,
         },
         inlineLink: {
-            paddingVertical: 6,
+            minHeight: 44,
+            justifyContent: 'center',
+            paddingHorizontal: 4,
         },
         inlineLinkText: {
             fontFamily: FontFamily.bodyBold,

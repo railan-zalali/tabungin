@@ -14,6 +14,7 @@ interface PrimaryActionBarProps {
     secondaryLabel?: string;
     onSecondaryPress?: () => void;
     offset?: number;
+    hasTabBar?: boolean;
 }
 
 export function PrimaryActionBar({
@@ -24,13 +25,15 @@ export function PrimaryActionBar({
     secondaryLabel,
     onSecondaryPress,
     offset = 0,
+    hasTabBar = false,
 }: PrimaryActionBarProps) {
     const insets = useSafeAreaInsets();
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
+    const tabOffset = hasTabBar ? Layout.tabBarHeight + Layout.tabBarBottomSpacing : 0;
 
     return (
-        <View style={[styles.wrap, { paddingBottom: Math.max(insets.bottom, Layout.footerSpacing) + Layout.tabBarHeight + offset }]}>
+        <View style={[styles.wrap, { paddingBottom: Math.max(insets.bottom, Layout.footerSpacing) + tabOffset + offset }]}>
             <View style={styles.bar}>
                 {secondaryLabel && onSecondaryPress ? (
                     <Button label={secondaryLabel} onPress={onSecondaryPress} variant="outline" style={{ flex: 1 }} />

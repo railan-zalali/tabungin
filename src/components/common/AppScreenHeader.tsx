@@ -86,24 +86,27 @@ export function AppScreenHeader({
                     </View>
                 </View>
 
-                {rightAction ? (
-                    <TouchableOpacity
-                        style={[
-                            styles.actionButton,
-                            rightAction.tone === 'primary' ? styles.actionButtonPrimary : null,
-                        ]}
-                        onPress={rightAction.onPress}
-                        accessibilityRole="button"
-                        accessibilityLabel={rightAction.label}
-                    >
-                        <MaterialCommunityIcons
-                            name={rightAction.icon as any}
-                            size={20}
-                            color={rightAction.tone === 'primary' ? colors.textInverse : colors.primary}
-                        />
-                    </TouchableOpacity>
-                ) : rightSlot ? (
-                    rightSlot
+                {rightAction || rightSlot ? (
+                    <View style={styles.rightGroup}>
+                        {rightAction ? (
+                            <TouchableOpacity
+                                style={[
+                                    styles.actionButton,
+                                    rightAction.tone === 'primary' ? styles.actionButtonPrimary : null,
+                                ]}
+                                onPress={rightAction.onPress}
+                                accessibilityRole="button"
+                                accessibilityLabel={rightAction.label}
+                            >
+                                <MaterialCommunityIcons
+                                    name={rightAction.icon as any}
+                                    size={20}
+                                    color={rightAction.tone === 'primary' ? colors.textInverse : colors.primary}
+                                />
+                            </TouchableOpacity>
+                        ) : null}
+                        {rightSlot ?? null}
+                    </View>
                 ) : (
                     <View style={styles.actionPlaceholder} />
                 )}
@@ -170,6 +173,11 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
             lineHeight: 18,
             color: colors.textSecondary,
             marginTop: 3,
+        },
+        rightGroup: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
         },
         actionButton: {
             width: 44,

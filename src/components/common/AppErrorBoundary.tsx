@@ -2,6 +2,7 @@
 import React, { Component } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
 import { Colors } from '../../constants/colors';
+import { useThemeStore } from '../../store/useThemeStore';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 interface Props {
@@ -35,29 +36,32 @@ export class AppErrorBoundary extends Component<Props, State> {
             return this.props.children;
         }
 
+        const isDark = useThemeStore.getState().mode === 'dark';
+        const palette = isDark ? Colors.dark : Colors;
+
         return (
-            <View style={styles.container}>
+            <View style={[styles.container, { backgroundColor: palette.background }]}>
                 <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-                    <View style={styles.iconWrap}>
+                    <View style={[styles.iconWrap, { backgroundColor: isDark ? Colors.dark.dangerBg : Colors.dangerBg }]}>
                         <MaterialCommunityIcons name="alert-circle-outline" size={56} color={Colors.danger} />
                     </View>
-                    <Text style={styles.title}>{this.props.fallbackTitle ?? 'Terjadi Kesalahan'}</Text>
-                    <Text style={styles.subtitle}>
+                    <Text style={[styles.title, { color: palette.textPrimary }]}>{this.props.fallbackTitle ?? 'Terjadi Kesalahan'}</Text>
+                    <Text style={[styles.subtitle, { color: palette.textSecondary }]}>
                         Aplikasi mengalami error yang tidak terduga. Coba muat ulang untuk melanjutkan.
                     </Text>
                     {__DEV__ && this.state.error ? (
-                        <View style={styles.errorBox}>
-                            <Text style={styles.errorText}>{this.state.error.message}</Text>
+                        <View style={[styles.errorBox, { backgroundColor: palette.surface, borderColor: palette.border }]}>
+                            <Text style={[styles.errorText, { color: Colors.danger }]}>{this.state.error.message}</Text>
                         </View>
                     ) : null}
                     <TouchableOpacity
-                        style={styles.button}
+                        style={[styles.button, { backgroundColor: Colors.primary }]}
                         onPress={this.handleReload}
                         accessibilityRole="button"
                         accessibilityLabel="Muat ulang"
                         accessibilityHint="Coba tampilkan konten lagi"
                     >
-                        <Text style={styles.buttonText}>Muat Ulang</Text>
+                        <Text style={[styles.buttonText, { color: Colors.textInverse }]}>Muat Ulang</Text>
                     </TouchableOpacity>
                 </ScrollView>
             </View>

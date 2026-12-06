@@ -65,29 +65,37 @@ export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced, onSca
     const [digits, setDigits] = useState('');
     const [type, setType] = useState<'income' | 'expense'>('expense');
     const [category, setCategory] = useState<string>(initial?.category ?? 'Makan & Minum');
+    const [selectedWalletId, setSelectedWalletId] = useState<string>('');
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
     const addTransaction = useTransactionStore((s) => s.addTransaction);
-    const loadRecent = useTransactionStore((s) => s.loadRecent);
-    const refreshSummary = useTransactionStore((s) => s.refreshSummary);
     const wallets = useWalletStore((s) => s.wallets);
     const activeProfileId = useProfileStore((s) => s.activeProfileId);
+
+    // Kategori umum (selaras dengan CategoryColors) supaya pencatatan cepat tidak butuh menggulir.
+    const quickCategories = useMemo(
+        () => (type === 'income' ? ['Gaji', 'Freelance', 'Bisnis', 'Hadiah'] : ['Makan & Minum', 'Transport', 'Belanja', 'Tagihan']),
+        [type]
+    );
 
     // Reset state tiap kali sheet dibuka, hormati data awal dari command bar.
     useEffect(() => {
         if (!visible) return;
+        const nextType = initial?.type ?? 'expense';
         setDigits(initial?.amount ? String(Math.round(initial.amount)) : '');
-        setType(initial?.type ?? 'expense');
-        setCategory(initial?.category ?? 'Makan & Minum');
+        setType(nextType);
+        setCategory(initial?.category ?? (nextType === 'income' ? 'Gaji' : 'Makan & Minum'));
+        const currentWallets = useWalletStore.getState().wallets;
+        const defaultWallet = currentWallets.find((w) => w.is_default) ?? currentWallets[0];
+        setSelectedWalletId(defaultWallet?.id ?? '');
         setError(null);
     }, [initial, visible]);
 
-    // Kategori umum supaya pencatatan cepat tidak butuh menggulir.
-    const quickCategories = useMemo(
-        () => (type === 'income' ? ['Pemasukan', 'Gaji', 'Bonus'] : ['Makan & Minum', 'Transport', 'Belanja', 'Tagihan']),
-        [type]
-    );
+    const handleTypeChange = useCallback((nextType: 'income' | 'expense') => {
+        setType(nextType);
+        setCategory(nextType === 'income' ? 'Gaji' : 'Makan & Minum');
+    }, []);
 
     const amount = parseRupiah(digits) || 0;
     const canSave = amount > 0 && !saving;
@@ -96,9 +104,11 @@ export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced, onSca
         (key: string) => {
             if (hapticEnabled) HapticPattern.tap();
             setDigits((prev) => {
-                // Cegah leadingszero yang tidak perlu: "0" hanya boleh jadi awal.
-                if (prev === '0') return key;
-                if (prev.length >= 12) return prev;
+                // Cegah leading zero yang tidak perlu (termasuk '000' saat kosong).
+                if (!prev || prev === '0') {
+                    return key === '000' || key === '0' ? '' : key;
+                }
+                if (prev.length + key.length > 12) return prev;
                 return prev + key;
             });
         },
@@ -107,7 +117,7 @@ export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced, onSca
 
     const handleSave = useCallback(async () => {
         if (!canSave) return;
-        const walletId = wallets[0]?.id;
+        const walletId = selectedWalletId || wallets.find((w) => w.is_default)?.id || wallets[0]?.id;
         if (!walletId) {
             setError('Buat dompet dulu di Beranda.');
             return;
@@ -124,7 +134,6 @@ export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced, onSca
                 wallet_id: walletId,
                 profile_id: activeProfileId ?? undefined,
             });
-            await Promise.all([loadRecent(), refreshSummary()]);
             if (hapticEnabled) HapticPattern.success();
             onClose();
         } catch {
@@ -134,7 +143,7 @@ export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced, onSca
         }
     }, [
         activeProfileId, addTransaction, amount, canSave, category, hapticEnabled,
-        initial?.note, loadRecent, onClose, refreshSummary, type, wallets,
+        initial?.note, onClose, selectedWalletId, type, wallets,
     ]);
 
     const handleAdvanced = useCallback(() => {
@@ -158,7 +167,7 @@ export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced, onSca
                 />
 
                 <KeyboardAvoidingView
-                    behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+                    behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
                     style={styles.sheetWrapper}
                 >
                     <Animated.View
@@ -175,7 +184,7 @@ export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced, onSca
                                 return (
                                     <Pressable
                                         key={value}
-                                        onPress={() => setType(value)}
+                                        onPress={() => handleTypeChange(value)}
                                         accessibilityRole="radio"
                                         accessibilityState={{ selected: active }}
                                         accessibilityLabel={value === 'income' ? 'Pemasukan' : 'Pengeluaran'}
@@ -188,7 +197,7 @@ export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced, onSca
                                         ]}
                                     >
                                         <MaterialCommunityIcons
-                                            name={value === 'income' ? 'arrow-down-bold' : 'arrow-up-bold'}
+                                            name={value === 'income' ? 'arrow-up-circle-outline' : 'arrow-down-circle-outline'}
                                             size={16}
                                             color={active ? activeColor : colors.textTertiary}
                                         />
@@ -212,6 +221,44 @@ export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced, onSca
                         >
                             {amount > 0 ? formatCurrency(amount) : 'Rp0'}
                         </Text>
+
+                        {/* Pemilih dompet eksplisit */}
+                        {wallets.length > 0 ? (
+                            <ScrollView
+                                horizontal
+                                showsHorizontalScrollIndicator={false}
+                                contentContainerStyle={styles.categoryRow}
+                            >
+                                {wallets.map((wallet) => {
+                                    const active = wallet.id === selectedWalletId;
+                                    return (
+                                        <Pressable
+                                            key={wallet.id}
+                                            onPress={() => setSelectedWalletId(wallet.id)}
+                                            accessibilityRole="radio"
+                                            accessibilityState={{ selected: active }}
+                                            accessibilityLabel={`Dompet ${wallet.name}`}
+                                            style={[
+                                                styles.categoryChip,
+                                                {
+                                                    backgroundColor: active ? colors.primaryBg : colors.surfaceMuted,
+                                                    borderColor: active ? colors.primary : 'transparent',
+                                                },
+                                            ]}
+                                        >
+                                            <Text
+                                                style={[
+                                                    styles.categoryText,
+                                                    { color: active ? colors.primary : colors.textSecondary },
+                                                ]}
+                                            >
+                                                {wallet.name}
+                                            </Text>
+                                        </Pressable>
+                                    );
+                                })}
+                            </ScrollView>
+                        ) : null}
 
                         {/* Kategori cepat */}
                         <ScrollView
@@ -276,10 +323,18 @@ export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced, onSca
                             ))}
 
                             <Pressable
-                                onPress={() => setDigits('')}
+                                onPress={() => {
+                                    if (hapticEnabled) HapticPattern.tap();
+                                    setDigits((prev) => prev.slice(0, -1));
+                                }}
+                                onLongPress={() => {
+                                    if (hapticEnabled) HapticPattern.tap();
+                                    setDigits('');
+                                }}
                                 disabled={digits.length === 0}
                                 accessibilityRole="button"
-                                accessibilityLabel="Hapus nominal"
+                                accessibilityLabel="Hapus satu digit"
+                                accessibilityHint="Tahan lama untuk menghapus seluruh nominal"
                                 style={styles.key}
                             >
                                 <MaterialCommunityIcons
@@ -389,10 +444,10 @@ const styles = StyleSheet.create({
     },
     categoryChip: {
         paddingHorizontal: Spacing.md,
-        paddingVertical: 8,
+        paddingVertical: 10,
         borderRadius: BorderRadius.full,
         borderWidth: 1,
-        minHeight: 36,
+        minHeight: 44,
         justifyContent: 'center',
     },
     categoryText: {
@@ -420,6 +475,8 @@ const styles = StyleSheet.create({
     },
     actions: {
         flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'flex-end',
         gap: Spacing.sm,
         alignItems: 'center',
     },

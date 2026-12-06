@@ -33,6 +33,20 @@ function resolveWalletIcon(type?: string) {
     return 'wallet-outline';
 }
 
+function formatWalletTypeLabel(type?: string | null): string {
+    switch (type?.toLowerCase()) {
+        case 'bank':
+            return 'Bank';
+        case 'e-wallet':
+        case 'ewallet':
+            return 'E-Wallet';
+        case 'cash':
+            return 'Tunai';
+        default:
+            return 'Umum';
+    }
+}
+
 function WalletCard({ item, activeProfileId, onEdit, onDelete }: {
     item: Wallet;
     activeProfileId?: string | null;
@@ -47,7 +61,13 @@ function WalletCard({ item, activeProfileId, onEdit, onDelete }: {
     const contextMeta = resolveWalletContextMeta(item, activeProfileId);
 
     return (
-        <TouchableOpacity style={styles.walletCard} onPress={() => onEdit(item)} activeOpacity={0.92}>
+        <TouchableOpacity
+            style={styles.walletCard}
+            onPress={() => onEdit(item)}
+            activeOpacity={0.92}
+            accessibilityRole="button"
+            accessibilityLabel={`Dompet ${item.name || 'tanpa nama'}, saldo ${formatCurrency(item.balance || 0)}`}
+        >
             <View style={[styles.walletAccent, { backgroundColor: itemColor }]} />
             <View style={styles.walletBody}>
                 <View style={styles.walletTopRow}>
@@ -56,7 +76,7 @@ function WalletCard({ item, activeProfileId, onEdit, onDelete }: {
                     </View>
                     <View style={styles.walletCopy}>
                         <Text style={styles.walletName}>{item.name || 'Dompet tanpa nama'}</Text>
-                        <Text style={styles.walletType}>{item.type ? item.type.toUpperCase() : 'GENERAL'}</Text>
+                        <Text style={styles.walletType}>{formatWalletTypeLabel(item.type)}</Text>
                     </View>
                     {!item.is_default ? (
                         <TouchableOpacity
@@ -93,7 +113,7 @@ function WalletCard({ item, activeProfileId, onEdit, onDelete }: {
 export function WalletListScreen() {
     const navigation = useNavigation<WalletFlowNavigationProp>();
     const { colors } = useTheme();
-    const { contentBottomSpacing } = useScreenLayout();
+    const { contentBottomSpacing } = useScreenLayout({ hasTabBar: false });
     const styles = React.useMemo(() => getStyles(colors), [colors]);
     const { wallets, loadWallets, removeWallet, error } = useWalletStore();
     const activeProfileId = useProfileStore((state) => state.activeProfileId);

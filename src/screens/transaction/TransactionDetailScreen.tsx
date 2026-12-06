@@ -35,7 +35,7 @@ export function TransactionDetailScreen() {
     const route = useRoute<DetailRouteProp>();
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
-    const { stickyFooterSpacing } = useScreenLayout();
+    const { stickyFooterSpacing } = useScreenLayout({ hasTabBar: false });
     const { transactions, recentTransactions, removeTransaction } = useTransactionStore();
     const wallets = useWalletStore((state) => state.wallets);
     const loadWallets = useWalletStore((state) => state.loadWallets);
@@ -179,7 +179,7 @@ export function TransactionDetailScreen() {
 
             <ScrollView
                 showsVerticalScrollIndicator={false}
-                contentContainerStyle={[styles.content, { paddingBottom: stickyFooterSpacing + 28 }]}
+                contentContainerStyle={[styles.content, { paddingBottom: stickyFooterSpacing + 96 }]}
             >
                 <ContentPanel style={styles.heroPanel}>
                     <View style={styles.heroTopRow}>

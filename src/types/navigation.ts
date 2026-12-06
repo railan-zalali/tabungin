@@ -49,7 +49,7 @@ export type TabParamList = {
 /** Stack tab Target (PRD §10.5 TGT-1). */
 export type TargetStackParamList = {
     /** Layar dengan segmented control: Tabungan · Utang & Piutang · Anggaran. */
-    TargetHub: undefined;
+    TargetHub: { initialSegment?: 'savings' | 'debts' | 'budget' } | undefined;
     AddSavingGoal: { editId?: string } | undefined;
     SavingDetail: { goalId: string };
     AddDebt: { editId?: string } | undefined;

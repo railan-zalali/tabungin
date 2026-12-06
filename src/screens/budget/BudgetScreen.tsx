@@ -16,6 +16,7 @@ import { FontFamily, FontSize, Typography } from '../../constants/typography';
 import { EXPENSE_CATEGORIES } from '../../constants/categories';
 import { useScreenLayout } from '../../hooks/useScreenLayout';
 import { useBudgetStore } from '../../store/useBudgetStore';
+import { useCategoryStore } from '../../store/useCategoryStore';
 import { useTheme } from '../../store/useThemeStore';
 import { formatInputRupiah, formatRupiah, parseRupiah } from '../../utils/currency';
 import { AppScreenHeader } from '../../components/common/AppScreenHeader';
@@ -45,17 +46,17 @@ export function BudgetScreen({ embedded = false, createSignal = 0 }: BudgetScree
     const navigation = useNavigation();
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
-    const { contentBottomSpacing } = useScreenLayout();
-    const {
-        budgets,
-        loadBudgets,
-        saveBudget,
-        removeBudget,
-        isLoading,
-        totalBudget,
-        totalSpent,
-        categoriesOver,
-    } = useBudgetStore();
+    const { contentBottomSpacing } = useScreenLayout({ hasTabBar: embedded });
+    const budgets = useBudgetStore((state) => state.budgets);
+    const loadBudgets = useBudgetStore((state) => state.loadBudgets);
+    const saveBudget = useBudgetStore((state) => state.saveBudget);
+    const removeBudget = useBudgetStore((state) => state.removeBudget);
+    const isLoading = useBudgetStore((state) => state.isLoading);
+    const totalBudget = useBudgetStore((state) => state.totalBudget);
+    const totalSpent = useBudgetStore((state) => state.totalSpent);
+    const categoriesOver = useBudgetStore((state) => state.categoriesOver);
+    const customCategories = useCategoryStore((state) => state.categories);
+    const loadCategories = useCategoryStore((state) => state.loadCategories);
 
     const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
     const [amountInput, setAmountInput] = useState('');
@@ -63,7 +64,30 @@ export function BudgetScreen({ embedded = false, createSignal = 0 }: BudgetScree
 
     useEffect(() => {
         loadBudgets().catch((error) => console.error('Failed to load budgets:', error));
-    }, [loadBudgets]);
+        if (customCategories.length === 0) {
+            loadCategories().catch(() => undefined);
+        }
+    }, [customCategories.length, loadBudgets, loadCategories]);
+
+    const availableExpenseCategories = useMemo(() => {
+        const merged = [...EXPENSE_CATEGORIES];
+        const existing = new Set(merged.flatMap((c) => [c.id.toLowerCase(), c.name.toLowerCase()]));
+        for (const cat of customCategories) {
+            if (cat.type === 'expense' && !existing.has(cat.name.toLowerCase()) && !existing.has(cat.id.toLowerCase())) {
+                merged.push({
+                    id: cat.name,
+                    name: cat.name,
+                    icon: cat.icon || 'tag-outline',
+                    color: cat.color || colors.primary,
+                    type: 'expense',
+                });
+                existing.add(cat.name.toLowerCase());
+            }
+        }
+        return merged;
+    }, [colors.primary, customCategories]);
+
+    const showForm = isEditing || budgets.length === 0;
 
     // Host (tab Target) meminta form dibuka lewat `createSignal`. Nilai 0 berarti
     // belum ada permintaan, jadi form tidak terbuka sendiri saat mount.
@@ -73,6 +97,10 @@ export function BudgetScreen({ embedded = false, createSignal = 0 }: BudgetScree
 
     const budgetLeft = totalBudget - totalSpent;
     const usagePercent = Math.min(100, (totalSpent / (totalBudget || 1)) * 100);
+    const now = new Date();
+    const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    const remainingDays = Math.max(1, daysInMonth - now.getDate() + 1);
+    const safeDailySpend = budgetLeft > 0 ? Math.floor(budgetLeft / remainingDays) : 0;
 
     const resetForm = () => {
         setSelectedCategory(null);
@@ -143,9 +171,11 @@ export function BudgetScreen({ embedded = false, createSignal = 0 }: BudgetScree
                     title="Porsi budget bulan ini"
                     value={formatRupiah(totalBudget)}
                     description={
-                        budgetLeft >= 0
-                            ? `Masih ada ruang ${formatRupiah(budgetLeft)} sebelum melewati batas yang kamu tetapkan.`
-                            : `Pengeluaran sudah melewati budget sebesar ${formatRupiah(Math.abs(budgetLeft))}.`
+                        totalBudget <= 0
+                            ? 'Atur budget kategori pertamamu untuk mengaktifkan panduan batas belanja harian.'
+                            : budgetLeft >= 0
+                              ? `Sisa aman harian: ${formatRupiah(safeDailySpend)}/hari untuk ${remainingDays} hari tersisa (total sisa ${formatRupiah(budgetLeft)}).`
+                              : `Pengeluaran sudah melewati budget sebesar ${formatRupiah(Math.abs(budgetLeft))}.`
                     }
                     icon="chart-pie"
                     tone={budgetLeft >= 0 ? 'primary' : 'warning'}
@@ -157,83 +187,82 @@ export function BudgetScreen({ embedded = false, createSignal = 0 }: BudgetScree
                     }
                 />
 
-                <ContentPanel>
-                    <SectionHeader
-                        title={isEditing ? 'Atur budget kategori' : 'Budget baru'}
-                        subtitle="Mulai dari kategori yang paling sering aktif supaya batas bulanan lebih actionable."
-                        actionLabel={embedded && isEditing ? 'Tutup form' : undefined}
-                        onAction={
-                            embedded && isEditing
-                                ? () => {
-                                      resetForm();
-                                      setIsEditing(false);
-                                  }
-                                : undefined
-                        }
-                    />
+                {showForm ? (
+                    <ContentPanel>
+                        <SectionHeader
+                            title={isEditing ? 'Atur budget kategori' : 'Budget baru'}
+                            subtitle="Mulai dari kategori yang paling sering aktif supaya batas bulanan lebih actionable."
+                            actionLabel={budgets.length > 0 ? 'Tutup form' : undefined}
+                            onAction={budgets.length > 0 ? resetForm : undefined}
+                        />
 
-                    <View style={styles.categoryWrap}>
-                        {EXPENSE_CATEGORIES.map((category) => {
-                            const active = selectedCategory === category.id;
-                            return (
-                                <TouchableOpacity
-                                    key={category.id}
-                                    style={[
-                                        styles.categoryChip,
-                                        active
-                                            ? {
-                                                  backgroundColor: `${category.color}18`,
-                                                  borderColor: category.color,
-                                              }
-                                            : null,
-                                    ]}
-                                    onPress={() => setSelectedCategory(category.id)}
-                                >
-                                    <MaterialCommunityIcons
-                                        name={category.icon as any}
-                                        size={16}
-                                        color={active ? category.color : colors.textSecondary}
-                                    />
-                                    <Text
+                        <View style={styles.categoryWrap}>
+                            {availableExpenseCategories.map((category) => {
+                                const active = selectedCategory === category.id;
+                                return (
+                                    <TouchableOpacity
+                                        key={category.id}
+                                        accessibilityRole="radio"
+                                        accessibilityState={{ selected: active }}
+                                        accessibilityLabel={`Kategori ${category.name}`}
                                         style={[
-                                            styles.categoryChipText,
-                                            active ? { color: category.color, fontFamily: FontFamily.bodyBold } : null,
+                                            styles.categoryChip,
+                                            active
+                                                ? {
+                                                      backgroundColor: `${category.color}18`,
+                                                      borderColor: category.color,
+                                                  }
+                                                : null,
                                         ]}
+                                        onPress={() => setSelectedCategory(category.id)}
                                     >
-                                        {category.name}
-                                    </Text>
-                                </TouchableOpacity>
-                            );
-                        })}
-                    </View>
+                                        <MaterialCommunityIcons
+                                            name={category.icon as any}
+                                            size={16}
+                                            color={active ? category.color : colors.textSecondary}
+                                        />
+                                        <Text
+                                            style={[
+                                                styles.categoryChipText,
+                                                active ? { color: category.color, fontFamily: FontFamily.bodyBold } : null,
+                                            ]}
+                                        >
+                                            {category.name}
+                                        </Text>
+                                    </TouchableOpacity>
+                                );
+                            })}
+                        </View>
 
-                    <View style={styles.inputBlock}>
-                        <Text style={styles.inputLabel}>Nominal budget</Text>
-                        <View style={styles.currencyInput}>
-                            <Text style={styles.currencyPrefix}>Rp</Text>
-                            <TextInput
-                                style={styles.currencyField}
-                                value={amountInput}
-                                onChangeText={(value) => setAmountInput(formatInputRupiah(value))}
-                                keyboardType="numeric"
-                                placeholder="0"
-                                placeholderTextColor={colors.textDisabled}
+                        <View style={styles.inputBlock}>
+                            <Text style={styles.inputLabel}>Nominal budget</Text>
+                            <View style={styles.currencyInput}>
+                                <Text style={styles.currencyPrefix}>Rp</Text>
+                                <TextInput
+                                    style={styles.currencyField}
+                                    value={amountInput}
+                                    onChangeText={(value) => setAmountInput(formatInputRupiah(value))}
+                                    keyboardType="numeric"
+                                    placeholder="0"
+                                    placeholderTextColor={colors.textDisabled}
+                                    accessibilityLabel="Nominal budget bulanan"
+                                />
+                            </View>
+                        </View>
+
+                        <View style={styles.formActions}>
+                            {budgets.length > 0 ? (
+                                <Button label="Batal" onPress={resetForm} variant="outline" style={{ flex: 1 }} />
+                            ) : null}
+                            <Button
+                                label={isEditing ? 'Simpan budget' : 'Aktifkan budget'}
+                                onPress={handleSave}
+                                variant="primary"
+                                style={{ flex: 1 }}
                             />
                         </View>
-                    </View>
-
-                    <View style={styles.formActions}>
-                        {isEditing ? (
-                            <Button label="Batal" onPress={resetForm} variant="outline" style={{ flex: 1 }} />
-                        ) : null}
-                        <Button
-                            label={isEditing ? 'Simpan budget' : 'Aktifkan budget'}
-                            onPress={handleSave}
-                            variant="primary"
-                            style={{ flex: 1 }}
-                        />
-                    </View>
-                </ContentPanel>
+                    </ContentPanel>
+                ) : null}
 
                 <ContentPanel>
                     <SectionHeader

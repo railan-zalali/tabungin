@@ -4,8 +4,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
     ActivityIndicator,
     Alert,
+    FlatList,
     RefreshControl,
-    ScrollView,
     StyleSheet,
     Text,
     TouchableOpacity,
@@ -18,6 +18,7 @@ import Animated from 'react-native-reanimated';
 
 import { FontFamily, FontSize } from '../../constants/typography';
 import { BorderRadius } from '../../constants/theme';
+import { useScreenLayout } from '../../hooks/useScreenLayout';
 import { useTheme } from '../../store/useThemeStore';
 import { useRecurringStore } from '../../store/useRecurringStore';
 import { useCategoryStore } from '../../store/useCategoryStore';
@@ -61,6 +62,7 @@ const INITIAL_FORM: FormState = {
 export function RecurringTransactionScreen() {
     const navigation = useNavigation<TransactionNavigationProp<'RecurringTransaction'>>();
     const { colors } = useTheme();
+    const { contentBottomSpacing } = useScreenLayout({ hasTabBar: false });
     const styles = React.useMemo(() => getStyles(colors), [colors]);
     // Setiap animasi masuk punya varian reduced-motion (G2 / MOT-2).
     const reducedMotion = useReducedMotion();
@@ -211,8 +213,10 @@ export function RecurringTransactionScreen() {
                 variant="transparent"
             />
 
-            <ScrollView
-                contentContainerStyle={styles.scrollContent}
+            <FlatList
+                data={isLoading ? [] : recurringTransactions}
+                keyExtractor={(item) => item.id}
+                contentContainerStyle={[styles.scrollContent, { paddingBottom: contentBottomSpacing }]}
                 showsVerticalScrollIndicator={false}
                 refreshControl={
                     <RefreshControl
@@ -221,88 +225,90 @@ export function RecurringTransactionScreen() {
                         tintColor={colors.primary}
                     />
                 }
-            >
-                <Reveal index={0} style={styles.heroWrap}>
-                    <LinearGradient
-                        colors={[colors.primary, colors.primaryDark, colors.primary]}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 1 }}
-                        style={styles.heroCard}
-                    >
-                        <View style={styles.heroGlow} />
-                        <View style={styles.heroTopRow}>
-                            <View style={styles.heroIcon}>
+                ItemSeparatorComponent={() => <View style={{ height: 12 }} />}
+                ListHeaderComponent={
+                    <Reveal index={0} style={[styles.heroWrap, { marginBottom: 14 }]}>
+                        <LinearGradient
+                            colors={[colors.primary, colors.primaryDark, colors.primary]}
+                            start={{ x: 0, y: 0 }}
+                            end={{ x: 1, y: 1 }}
+                            style={styles.heroCard}
+                        >
+                            <View style={styles.heroGlow} />
+                            <View style={styles.heroTopRow}>
+                                <View style={styles.heroIcon}>
+                                    <MaterialCommunityIcons
+                                        name="autorenew"
+                                        size={24}
+                                        color={colors.textInverse}
+                                    />
+                                </View>
+                                <View style={styles.heroCopy}>
+                                    <Text style={styles.heroTitle}>Transaksi Berulang</Text>
+                                    <Text style={styles.heroSubtitle}>
+                                        Jadwalkan pemasukan dan pengeluaran rutin tanpa harus input
+                                        ulang setiap bulan.
+                                    </Text>
+                                </View>
+                            </View>
+
+                            <View style={styles.heroStats}>
+                                <View style={styles.heroStatChip}>
+                                    <Text style={styles.heroStatValue}>{recurringSummary.activeCount}</Text>
+                                    <Text style={styles.heroStatLabel}>Aktif</Text>
+                                </View>
+                                <View style={styles.heroStatChip}>
+                                    <Text style={styles.heroStatValue}>{recurringSummary.incomeCount}</Text>
+                                    <Text style={styles.heroStatLabel}>Pemasukan</Text>
+                                </View>
+                                <View style={styles.heroStatChip}>
+                                    <Text style={styles.heroStatValue}>
+                                        {recurringSummary.expenseCount}
+                                    </Text>
+                                    <Text style={styles.heroStatLabel}>Pengeluaran</Text>
+                                </View>
+                            </View>
+
+                            <View style={styles.heroNextCard}>
                                 <MaterialCommunityIcons
-                                    name="autorenew"
-                                    size={24}
-                                    color={colors.textInverse}
+                                    name="calendar-clock"
+                                    size={18}
+                                    color={colors.primary}
                                 />
-                            </View>
-                            <View style={styles.heroCopy}>
-                                <Text style={styles.heroTitle}>Transaksi Berulang</Text>
-                                <Text style={styles.heroSubtitle}>
-                                    Jadwalkan pemasukan dan pengeluaran rutin tanpa harus input
-                                    ulang setiap bulan.
+                                <Text style={styles.heroNextText}>
+                                    Jadwal terdekat: {recurringSummary.nextLabel}
                                 </Text>
                             </View>
-                        </View>
-
-                        <View style={styles.heroStats}>
-                            <View style={styles.heroStatChip}>
-                                <Text style={styles.heroStatValue}>{recurringSummary.activeCount}</Text>
-                                <Text style={styles.heroStatLabel}>Aktif</Text>
-                            </View>
-                            <View style={styles.heroStatChip}>
-                                <Text style={styles.heroStatValue}>{recurringSummary.incomeCount}</Text>
-                                <Text style={styles.heroStatLabel}>Income</Text>
-                            </View>
-                            <View style={styles.heroStatChip}>
-                                <Text style={styles.heroStatValue}>
-                                    {recurringSummary.expenseCount}
-                                </Text>
-                                <Text style={styles.heroStatLabel}>Expense</Text>
-                            </View>
-                        </View>
-
-                        <View style={styles.heroNextCard}>
-                            <MaterialCommunityIcons
-                                name="calendar-clock"
-                                size={18}
-                                color={colors.primary}
-                            />
-                            <Text style={styles.heroNextText}>
-                                Jadwal terdekat: {recurringSummary.nextLabel}
-                            </Text>
-                        </View>
-                    </LinearGradient>
-                </Reveal>
-
-                {isLoading ? (
-                    <ActivityIndicator size="large" color={colors.primary} />
-                ) : recurringTransactions.length === 0 ? (
-                    <EmptyState
-                        icon="autorenew"
-                        title="Belum ada transaksi berulang"
-                        description="Tambahkan transaksi rutin untuk gaji, tagihan, atau kebutuhan bulanan supaya pencatatan lebih rapi."
-                        actionLabel="Tambah Transaksi"
-                        onAction={() => setShowAddModal(true)}
-                        style={styles.emptyState}
-                    />
-                ) : (
-                    <View style={styles.list}>
-                        {recurringTransactions.map((transaction, index) => (
-                            <Animated.View
-                                key={transaction.id}
-                                // MOT-7 (padanan Flip): item tergeser berpindah
-                                // halus; item baru masuk lewat preset listItemIn
-                                // dengan varian reduced-motion.
-                                layout={listLayout({ reduced: reducedMotion })}
-                                entering={listItemIn(index, { reduced: reducedMotion })}
-                                style={[
-                                    styles.card,
-                                    {
-                                        backgroundColor: colors.surfaceElevated,
-                                        borderColor: colors.border,
+                        </LinearGradient>
+                    </Reveal>
+                }
+                ListEmptyComponent={
+                    isLoading ? (
+                        <ActivityIndicator size="large" color={colors.primary} />
+                    ) : (
+                        <EmptyState
+                            icon="autorenew"
+                            title="Belum ada transaksi berulang"
+                            description="Tambahkan transaksi rutin untuk gaji, tagihan, atau kebutuhan bulanan supaya pencatatan lebih rapi."
+                            actionLabel="Tambah Transaksi"
+                            onAction={() => setShowAddModal(true)}
+                            style={styles.emptyState}
+                        />
+                    )
+                }
+                renderItem={({ item: transaction, index }) => (
+                    <View style={{ paddingHorizontal: 16 }}>
+                        <Animated.View
+                            // MOT-7 (padanan Flip): item tergeser berpindah
+                            // halus; item baru masuk lewat preset listItemIn
+                            // dengan varian reduced-motion.
+                            layout={listLayout({ reduced: reducedMotion })}
+                            entering={listItemIn(index, { reduced: reducedMotion })}
+                            style={[
+                                styles.card,
+                                {
+                                    backgroundColor: colors.surfaceElevated,
+                                    borderColor: colors.border,
                                     },
                                 ]}
                             >
@@ -404,10 +410,9 @@ export function RecurringTransactionScreen() {
                                     </View>
                                 </View>
                             </Animated.View>
-                        ))}
                     </View>
                 )}
-            </ScrollView>
+            />
 
             <RecurringTransactionFormModal
                 visible={showAddModal}

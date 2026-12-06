@@ -34,7 +34,7 @@ interface TransactionItemProps {
 
 const DELETE_THRESHOLD = -80;
 
-export function TransactionItem({ transaction, onDelete, onEdit, onPress }: TransactionItemProps) {
+export const TransactionItem = React.memo(function TransactionItem({ transaction, onDelete, onEdit, onPress }: TransactionItemProps) {
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
     const translateX = useSharedValue(0);
@@ -181,7 +181,7 @@ export function TransactionItem({ transaction, onDelete, onEdit, onPress }: Tran
             </GestureDetector>
         </View>
     );
-}
+});
 
 
 

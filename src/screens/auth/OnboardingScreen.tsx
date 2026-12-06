@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-    Dimensions,
     FlatList,
     StyleSheet,
     Text,
     TextInput,
     TouchableOpacity,
+    useWindowDimensions,
     View,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
@@ -24,8 +24,6 @@ import { ScreenShell } from '../../components/common/ScreenShell';
 import { Button } from '../../components/common/Button';
 import { useTheme } from '../../store/useThemeStore';
 import type { RootStackParamList } from '../../types/navigation';
-
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 interface Slide {
     id: string;
@@ -99,6 +97,7 @@ function resolveSlidePalette(colors: ReturnType<typeof useTheme>['colors'], acce
  */
 function OnboardingSlide({
     slide,
+    slideWidth,
     palette,
     isActive,
     accentColor,
@@ -109,6 +108,7 @@ function OnboardingSlide({
     setGoalInput,
 }: {
     slide: Slide;
+    slideWidth: number;
     palette: ReturnType<typeof resolveSlidePalette>;
     isActive: boolean;
     accentColor: string;
@@ -207,22 +207,20 @@ function OnboardingSlide({
         );
 
     if (reducedMotion) {
-        // ONB-1 mode reduce: fade instan → tanpa transform, konten statis.
+        // ONB-1 mode reduce: tanpa transform, urutan konsisten (judul → stage → badan).
         return (
-            <View style={[styles.slide, { width: SCREEN_WIDTH }]}>
+            <View style={[styles.slide, { width: slideWidth }]}>
                 <View style={[styles.slideCard, { backgroundColor: colors.panelSurface }]}>
+                    <Text style={styles.slideTitle}>{slide.title}</Text>
                     {stageContent}
-                    <View style={styles.slideCopy}>
-                        <Text style={styles.slideTitle}>{slide.title}</Text>
-                        <Text style={styles.slideDescription}>{slide.description}</Text>
-                    </View>
+                    <Text style={styles.slideDescription}>{slide.description}</Text>
                 </View>
             </View>
         );
     }
 
     return (
-        <View style={[styles.slide, { width: SCREEN_WIDTH }]}>
+        <View style={[styles.slide, { width: slideWidth }]}>
             <View style={[styles.slideCard, { backgroundColor: colors.panelSurface }]}>
                 {/* Urutan ONB-1: judul → ilustrasi/stage → badan */}
                 <Animated.View style={titleStyle}>
@@ -239,6 +237,7 @@ function OnboardingSlide({
 
 export function OnboardingScreen() {
     const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+    const { width: screenWidth } = useWindowDimensions();
     const flatListRef = useRef<FlatList<Slide>>(null);
     const [currentIndex, setCurrentIndex] = useState(0);
     const { colors, gradients } = useTheme();
@@ -282,7 +281,13 @@ export function OnboardingScreen() {
                     </View>
                 </View>
 
-                <TouchableOpacity style={styles.skipBtn} onPress={() => navigation.navigate('Login')}>
+                <TouchableOpacity
+                    style={styles.skipBtn}
+                    onPress={() => navigation.navigate('Login')}
+                    accessibilityRole="button"
+                    accessibilityLabel="Lewati pengenalan"
+                    accessibilityHint="Langsung ke halaman masuk"
+                >
                     <Text style={styles.skipText}>Lewati</Text>
                 </TouchableOpacity>
             </View>
@@ -300,8 +305,13 @@ export function OnboardingScreen() {
                 pagingEnabled
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.slider}
+                getItemLayout={(_, index) => ({
+                    length: screenWidth,
+                    offset: screenWidth * index,
+                    index,
+                })}
                 onMomentumScrollEnd={(event) => {
-                    const index = Math.round(event.nativeEvent.contentOffset.x / SCREEN_WIDTH);
+                    const index = Math.round(event.nativeEvent.contentOffset.x / Math.max(screenWidth, 1));
                     setCurrentIndex(index);
                 }}
                 renderItem={({ item, index }) => {
@@ -309,6 +319,7 @@ export function OnboardingScreen() {
                     return (
                         <OnboardingSlide
                             slide={item}
+                            slideWidth={screenWidth}
                             palette={palette}
                             isActive={index === currentIndex}
                             accentColor={accentColor}
@@ -343,6 +354,8 @@ export function OnboardingScreen() {
                 <TouchableOpacity
                     style={styles.secondaryCta}
                     onPress={() => navigation.navigate('Register', preferences)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Belum punya akun? Buat akun baru"
                 >
                     <Text style={styles.secondaryCtaText}>Belum punya akun? Buat akun baru</Text>
                 </TouchableOpacity>

@@ -11,6 +11,7 @@ import {
 import { useNavigation } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useScreenLayout } from '../../hooks/useScreenLayout';
+import { useKeyboardVisible } from '../../hooks/useKeyboardVisible';
 import { Layout } from '../../constants/layout';
 import { formatDateLong, formatMonthShort } from '../../utils/date';
 import { buildAttentionItems } from '../../utils/attention';
@@ -21,7 +22,7 @@ import { useDebtStore } from '../../store/useDebtStore';
 import { useNotificationStore } from '../../store/useNotificationStore';
 import { useProfileStore } from '../../store/useProfileStore';
 import { useSavingStore } from '../../store/useSavingStore';
-import { useTheme } from '../../store/useThemeStore';
+import { useTheme, useThemeStore } from '../../store/useThemeStore';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useWalletStore } from '../../store/useWalletStore';
 import type { DashboardNavigationProp } from '../../types/navigation';
@@ -56,29 +57,46 @@ export function DashboardScreen() {
     const navigation = useNavigation<DashboardNavigationProp>();
     const { colors } = useTheme();
     const { contentBottomSpacing, insets } = useScreenLayout();
+    const keyboardVisible = useKeyboardVisible();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
+    const tabBarOffset = Math.max(insets.bottom, Layout.tabBarBottomSpacing) + Layout.tabBarHeight + 8;
 
     const user = useAuthStore((state) => state.user);
-    const { profiles, activeProfileId, loadProfiles } = useProfileStore();
+    const profiles = useProfileStore((state) => state.profiles);
+    const activeProfileId = useProfileStore((state) => state.activeProfileId);
+    const loadProfiles = useProfileStore((state) => state.loadProfiles);
+    const showCommandBar = useThemeStore((state) => state.showCommandBar);
     const activeProfile = profiles.find((profile) => profile.id === activeProfileId);
     const [refreshing, setRefreshing] = useState(false);
     const [contextOpen, setContextOpen] = useState(false);
     const [cashflowRange, setCashflowRange] = useState<CashflowRange>('30H');
 
-    const {
-        recentTransactions,
-        totalIncome,
-        totalExpense,
-        isLoading: txLoading,
-        loadRecent,
-        loadStreak,
-        refreshSummary,
-    } = useTransactionStore();
-    const { goals, activeGoals, isLoading: savingLoading, loadGoals } = useSavingStore();
-    const { debts, loadDebts, loadSummary } = useDebtStore();
-    const { budgets, isLoading: budgetLoading, loadBudgets } = useBudgetStore();
-    const { wallets, totalBalance, loadWallets } = useWalletStore();
-    const { unreadCount, loadUnreadCount } = useNotificationStore();
+    const recentTransactions = useTransactionStore((state) => state.recentTransactions);
+    const cashflowTransactions = useTransactionStore((state) => state.cashflowTransactions);
+    const syncStatus = useTransactionStore((state) => state.syncStatus);
+    const triggerSync = useTransactionStore((state) => state.triggerSync);
+    const totalIncome = useTransactionStore((state) => state.totalIncome);
+    const totalExpense = useTransactionStore((state) => state.totalExpense);
+    const txLoading = useTransactionStore((state) => state.isLoading);
+    const loadRecent = useTransactionStore((state) => state.loadRecent);
+    const loadCashflowTransactions = useTransactionStore((state) => state.loadCashflowTransactions);
+    const loadStreak = useTransactionStore((state) => state.loadStreak);
+    const refreshSummary = useTransactionStore((state) => state.refreshSummary);
+
+    const activeGoals = useSavingStore((state) => state.activeGoals);
+    const savingLoading = useSavingStore((state) => state.isLoading);
+    const loadGoals = useSavingStore((state) => state.loadGoals);
+    const debts = useDebtStore((state) => state.debts);
+    const loadDebts = useDebtStore((state) => state.loadDebts);
+    const loadSummary = useDebtStore((state) => state.loadSummary);
+    const budgets = useBudgetStore((state) => state.budgets);
+    const budgetLoading = useBudgetStore((state) => state.isLoading);
+    const loadBudgets = useBudgetStore((state) => state.loadBudgets);
+    const wallets = useWalletStore((state) => state.wallets);
+    const totalBalance = useWalletStore((state) => state.totalBalance);
+    const loadWallets = useWalletStore((state) => state.loadWallets);
+    const unreadCount = useNotificationStore((state) => state.unreadCount);
+    const loadUnreadCount = useNotificationStore((state) => state.loadUnreadCount);
     const loadCategories = useCategoryStore((state) => state.loadCategories);
     const categoryCount = useCategoryStore((state) => state.categories.length);
 
@@ -90,6 +108,7 @@ export function DashboardScreen() {
         await Promise.all([
             loadProfiles(),
             loadRecent(),
+            loadCashflowTransactions(),
             loadStreak(),
             refreshSummary(),
             loadGoals(),
@@ -99,7 +118,7 @@ export function DashboardScreen() {
             loadSummary(),
             loadBudgets(),
         ]);
-    }, [loadBudgets, loadDebts, loadGoals, loadProfiles, loadRecent, loadStreak, loadSummary, loadUnreadCount, loadWallets, refreshSummary]);
+    }, [loadBudgets, loadCashflowTransactions, loadDebts, loadGoals, loadProfiles, loadRecent, loadStreak, loadSummary, loadUnreadCount, loadWallets, refreshSummary]);
 
     useEffect(() => {
         loadAll().catch((error) => console.error('Dashboard load failed:', error));
@@ -146,7 +165,7 @@ export function DashboardScreen() {
     );
 
     return (
-        <ScreenShell topInset={false} bottomInset surfaceVariant="alt">
+        <ScreenShell topInset={false} bottomInset={false} surfaceVariant="alt">
             <AppScreenHeader
                 title={`Halo, ${user?.name ? user.name.split(' ')[0] : 'Kawan'}`}
                 subtitle={formatDateLong(Date.now())}
@@ -171,11 +190,15 @@ export function DashboardScreen() {
                     </Pressable>
                 }
                 contextBadges={
-                    // HOME-2: satu baris konteks, bukan dua. Badge profil
-                    // dihapus dari header (sudah ada di baris konteks);
-                    // yang tersisa di header hanya notifikasi.
                     unreadCount > 0 ? (
-                        <ContextBadge icon="bell-badge-outline" label={`${unreadCount} belum dibaca`} tone="warning" />
+                        <Pressable
+                            onPress={() => navigation.navigate('Settings', { screen: 'Notifications' })}
+                            accessibilityRole="button"
+                            accessibilityLabel={`${unreadCount} notifikasi belum dibaca, buka notifikasi`}
+                            hitSlop={6}
+                        >
+                            <ContextBadge icon="bell-badge-outline" label={`${unreadCount} belum dibaca`} tone="warning" />
+                        </Pressable>
                     ) : null
                 }
                 variant="transparent"
@@ -194,9 +217,9 @@ export function DashboardScreen() {
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={[
                     styles.content,
-                    // HOME-1: on scroll menyertakan tinggi command bar yang
-                    // kini berdiri di luar ScrollView, di atas tab dock.
-                    { paddingBottom: contentBottomSpacing + Layout.commandBarHeight },
+                    // Saat CommandBar aktif, bar + ruang dock sudah berada di luar
+                    // ScrollView sehingga daftar cukup diberi jarak bawah ringan.
+                    { paddingBottom: showCommandBar ? 16 : contentBottomSpacing },
                 ]}
                 refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
                 keyboardShouldPersistTaps="handled"
@@ -226,6 +249,30 @@ export function DashboardScreen() {
                     >
                         <ContextBadge icon="wallet-outline" label={wallets.length > 0 ? `${wallets.length} dompet` : 'Pilih dompet'} tone={wallets.length > 0 ? 'neutral' : 'primary'} />
                     </Pressable>
+                    <Pressable
+                        onPress={() => void triggerSync()}
+                        accessibilityRole="button"
+                        accessibilityLabel="Status sinkronisasi, ketuk untuk menyinkronkan ulang"
+                        hitSlop={6}
+                    >
+                        <ContextBadge
+                            icon={
+                                syncStatus === 'syncing'
+                                    ? 'sync'
+                                    : syncStatus === 'error'
+                                      ? 'cloud-alert-outline'
+                                      : 'cloud-check-outline'
+                            }
+                            label={
+                                syncStatus === 'syncing'
+                                    ? 'Menyinkronkan...'
+                                    : syncStatus === 'error'
+                                      ? 'Sinkron gagal'
+                                      : 'Tersinkron'
+                            }
+                            tone={syncStatus === 'error' ? 'warning' : 'neutral'}
+                        />
+                    </Pressable>
                 </Reveal>
 
                 <BentoGrid>
@@ -243,10 +290,10 @@ export function DashboardScreen() {
                         }
                     />
 
-                    {/* HOME-2: ubin arus kas + sparkline, span 2. */}
+                    {/* HOME-2: ubin arus kas + sparkline, span 2 (data penuh 90 hari). */}
                     <SparklineBentoTile
                         width="full"
-                        transactions={recentTransactions}
+                        transactions={cashflowTransactions.length > 0 ? cashflowTransactions : recentTransactions}
                         range={cashflowRange}
                         onChangeRange={setCashflowRange}
                         onPress={() => navigation.navigate('Report')}
@@ -256,7 +303,12 @@ export function DashboardScreen() {
                     <BudgetRingBentoTile
                         width="half"
                         budgets={budgets}
-                        onPress={() => navigation.navigate('Targets', { screen: 'TargetHub' })}
+                        onPress={() =>
+                            navigation.navigate('Targets', {
+                                screen: 'TargetHub',
+                                params: { initialSegment: 'budget' },
+                            })
+                        }
                     />
 
                     <GoalProgressBentoTile
@@ -264,7 +316,12 @@ export function DashboardScreen() {
                         goals={activeGoals}
                         wallets={wallets}
                         activeProfileId={activeProfileId}
-                        onPress={() => navigation.navigate('Targets', { screen: 'TargetHub' })}
+                        onPress={() =>
+                            navigation.navigate('Targets', {
+                                screen: 'TargetHub',
+                                params: { initialSegment: 'savings' },
+                            })
+                        }
                     />
 
                     {/* HOME-5: kondisional — tile menyembunyikan diri saat kosong. */}
@@ -311,9 +368,16 @@ export function DashboardScreen() {
                 CMD-2: toast undo hidup di sini, di atas bar. */}
             <KeyboardAvoidingView
                 behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-                keyboardVerticalOffset={insets.bottom}
+                keyboardVerticalOffset={Platform.OS === 'ios' ? insets.bottom : 0}
                 pointerEvents="box-none"
+                style={[
+                    styles.bottomDock,
+                    showCommandBar
+                        ? { paddingBottom: keyboardVisible ? 4 : tabBarOffset }
+                        : [styles.bottomDockFloating, { bottom: tabBarOffset }],
+                ]}
             >
+                <ToastHost />
                 <CommandBar
                     onScanPress={() =>
                         navigation.navigate('Transactions', { screen: 'OcrScan' })
@@ -330,7 +394,6 @@ export function DashboardScreen() {
                         })
                     }
                 />
-                <ToastHost />
             </KeyboardAvoidingView>
         </ScreenShell>
     );
@@ -349,8 +412,8 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
             flexWrap: 'wrap',
         },
         avatarBtn: {
-            width: 40,
-            height: 40,
+            width: 44,
+            height: 44,
             borderRadius: BorderRadius.full,
             alignItems: 'center',
             justifyContent: 'center',
@@ -363,5 +426,13 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
             width: 8,
             height: 8,
             borderRadius: BorderRadius.full,
+        },
+        bottomDock: {
+            gap: 6,
+        },
+        bottomDockFloating: {
+            position: 'absolute',
+            left: 0,
+            right: 0,
         },
     });
