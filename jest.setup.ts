@@ -118,8 +118,19 @@ jest.mock('expo-print', () => ({
 
 jest.mock('expo-local-authentication', () => ({
     hasHardwareAsync: jest.fn().mockResolvedValue(true),
+    isEnrolledAsync: jest.fn().mockResolvedValue(true),
     authenticateAsync: jest.fn().mockResolvedValue({ success: true }),
     supportedAuthenticationTypesAsync: jest.fn().mockResolvedValue([]),
+}));
+
+jest.mock('expo-file-system/legacy', () => ({
+    documentDirectory: 'file:///mock-documents/',
+    cacheDirectory: 'file:///mock-cache/',
+    getInfoAsync: jest.fn().mockResolvedValue({ exists: false }),
+    makeDirectoryAsync: jest.fn().mockResolvedValue(undefined),
+    copyAsync: jest.fn().mockResolvedValue(undefined),
+    deleteAsync: jest.fn().mockResolvedValue(undefined),
+    writeAsStringAsync: jest.fn().mockResolvedValue(undefined),
 }));
 
 // Mock @supabase/supabase-js
@@ -133,7 +144,12 @@ jest.mock('@supabase/supabase-js', () => ({
             signOut: jest.fn(),
             updateUser: jest.fn(),
             resetPasswordForEmail: jest.fn(),
+            startAutoRefresh: jest.fn(),
+            stopAutoRefresh: jest.fn(),
             onAuthStateChange: jest.fn().mockReturnValue({ data: { subscription: { unsubscribe: jest.fn() } } }),
+        },
+        functions: {
+            invoke: jest.fn().mockResolvedValue({ data: null, error: null }),
         },
         from: jest.fn(() => ({
             select: jest.fn().mockReturnThis(),
@@ -320,14 +336,6 @@ jest.mock('@expo/vector-icons', () => {
 // Mock uuid
 jest.mock('uuid', () => ({
     v4: jest.fn().mockReturnValue('mocked-uuid-v4'),
-}));
-
-// Mock @react-native-async-storage/async-storage
-jest.mock('@react-native-async-storage/async-storage', () => ({
-    getItem: jest.fn().mockResolvedValue(null),
-    setItem: jest.fn().mockResolvedValue(undefined),
-    removeItem: jest.fn().mockResolvedValue(undefined),
-    clear: jest.fn().mockResolvedValue(undefined),
 }));
 
 // Mock react-native-qrcode-svg

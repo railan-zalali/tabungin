@@ -1,7 +1,9 @@
 // Query database untuk tabel transactions
 import { getInitializedDatabase } from "./schema";
+import { runInTransaction } from "./transaction";
 import type {
   Transaction,
+  TransactionInput,
   TransactionFilter,
   DailySummary,
   MonthlySummary,
@@ -29,6 +31,7 @@ function applyAccessibleTransactionScope(
               SELECT wallet_id
               FROM wallet_members
               WHERE lower(user_email) = lower(?)
+                AND status = 'active'
                 AND sync_status != 'pending_delete'
             )
           )
@@ -44,12 +47,82 @@ function applyAccessibleTransactionScope(
   return query;
 }
 
+async function adjustWalletBalance(
+  db: Awaited<ReturnType<typeof getInitializedDatabase>>,
+  walletId: string,
+  delta: number,
+  updatedAt: number,
+): Promise<void> {
+  const wallet = await db.getFirstAsync<{ balance: number; sync_status: string }>(
+    "SELECT balance, sync_status FROM wallets WHERE id = ?",
+    [walletId],
+  );
+  if (!wallet) return;
+
+  const nextBalance = Number(wallet.balance ?? 0) + delta;
+  const nextSyncStatus =
+    wallet.sync_status === "pending_create" ? "pending_create" : "pending_update";
+
+  await db.runAsync(
+    "UPDATE wallets SET balance = ?, sync_status = ?, updated_at = ? WHERE id = ?",
+    [nextBalance, nextSyncStatus, updatedAt, walletId],
+  );
+}
+
+async function applyTransactionBalanceEffect(
+  db: Awaited<ReturnType<typeof getInitializedDatabase>>,
+  tx: {
+    type: Transaction["type"];
+    amount: number;
+    wallet_id?: string | null;
+    to_wallet_id?: string | null;
+  },
+  direction: 1 | -1,
+  updatedAt: number,
+): Promise<void> {
+  if (tx.type === "transfer") {
+    if (tx.wallet_id) {
+      await adjustWalletBalance(db, tx.wallet_id, -tx.amount * direction, updatedAt);
+    }
+    if (tx.to_wallet_id) {
+      await adjustWalletBalance(db, tx.to_wallet_id, tx.amount * direction, updatedAt);
+    }
+    return;
+  }
+
+  if (tx.wallet_id) {
+    const baseDelta = tx.type === "income" ? tx.amount : -tx.amount;
+    await adjustWalletBalance(db, tx.wallet_id, baseDelta * direction, updatedAt);
+  }
+}
+
+function validateTransferWallets(
+  walletId?: string | null,
+  toWalletId?: string | null,
+): void {
+  const fromId = walletId?.trim() || "";
+  const destId = toWalletId?.trim() || "";
+  if (!fromId || !destId) {
+    throw new Error("Transfer memerlukan dompet asal dan dompet tujuan.");
+  }
+  if (fromId === destId) {
+    throw new Error("Dompet asal dan dompet tujuan tidak boleh sama.");
+  }
+}
+
 /**
- * Tambah transaksi baru
+ * Tambah transaksi baru (termasuk transfer antar-dompet 2-dompet secara atomik)
  */
 export async function insertTransaction(
-  data: Omit<Transaction, "id" | "created_at"> & { wallet_id?: string; profile_id?: string },
+  data: TransactionInput,
 ): Promise<Transaction> {
+  const isTransfer = data.type === "transfer";
+  if (isTransfer) {
+    validateTransferWallets(data.wallet_id, data.to_wallet_id);
+  }
+
+  const resolvedCategory = isTransfer ? data.category?.trim() || "transfer" : data.category;
+  const resolvedToWalletId = isTransfer ? (data.to_wallet_id?.trim() ?? null) : null;
   const source = data.source ?? "manual";
   const db = await getInitializedDatabase();
   const id = uuidv4();
@@ -68,37 +141,50 @@ export async function insertTransaction(
     }
   }
 
-  await db.withTransactionAsync(async () => {
+  await runInTransaction(db, async () => {
     await db.runAsync(
-      "INSERT INTO transactions (id, type, amount, category, note, date, created_at, updated_at, sync_status, wallet_id, profile_id, receipt_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO transactions (id, type, amount, category, note, date, created_at, updated_at, sync_status, wallet_id, to_wallet_id, profile_id, receipt_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       [
         id,
         data.type,
         data.amount,
-        data.category,
+        resolvedCategory,
         data.note || null,
         data.date,
         created_at,
         updated_at,
         sync_status,
         data.wallet_id || null,
+        resolvedToWalletId,
         resolvedProfileId,
         data.receipt_id || null,
         source,
       ],
     );
 
-    // Update Saldo Wallet
-    if (data.wallet_id) {
-      const operator = data.type === "income" ? "+" : "-";
-      await db.runAsync(
-        `UPDATE wallets SET balance = balance ${operator} ?, sync_status = 'pending_update', updated_at = ? WHERE id = ?`,
-        [data.amount, updated_at, data.wallet_id],
-      );
-    }
+    // Update saldo wallet (pertahankan pending_create bila dompet belum tersinkron)
+    await applyTransactionBalanceEffect(
+      db,
+      {
+        type: data.type,
+        amount: data.amount,
+        wallet_id: data.wallet_id || null,
+        to_wallet_id: resolvedToWalletId,
+      },
+      1,
+      updated_at,
+    );
   });
 
-  return { id, created_at, ...data, source, profile_id: resolvedProfileId || undefined };
+  return {
+    id,
+    created_at,
+    ...data,
+    category: resolvedCategory,
+    to_wallet_id: resolvedToWalletId,
+    source,
+    profile_id: resolvedProfileId || undefined,
+  };
 }
 
 /**
@@ -199,15 +285,19 @@ export async function fetchTransactionsTotals(
   const rows = await db.getAllAsync<{ type: string; total: number; count: number }>(
     "SELECT type, COALESCE(SUM(amount), 0) as total, COUNT(*) as count FROM transactions" +
       where +
-      " GROUP BY type",
+      " AND type != 'transfer' GROUP BY type",
     params,
   );
 
   const totals: TransactionTotals = { count: 0, totalIncome: 0, totalExpense: 0 };
   for (const row of rows) {
-    totals.count += Number(row.count ?? 0);
-    if (row.type === "income") totals.totalIncome += Number(row.total ?? 0);
-    else if (row.type === "expense") totals.totalExpense += Number(row.total ?? 0);
+    if (row.type === "income") {
+      totals.count += Number(row.count ?? 0);
+      totals.totalIncome += Number(row.total ?? 0);
+    } else if (row.type === "expense") {
+      totals.count += Number(row.count ?? 0);
+      totals.totalExpense += Number(row.total ?? 0);
+    }
   }
 
   return totals;
@@ -279,21 +369,20 @@ export async function deleteTransaction(id: string): Promise<void> {
   const current = await db.getFirstAsync<{
     sync_status: string;
     wallet_id: string | null;
-    type: string;
+    to_wallet_id: string | null;
+    type: Transaction["type"];
     amount: number;
-  }>("SELECT sync_status, wallet_id, type, amount FROM transactions WHERE id = ?", [id]);
+  }>(
+    "SELECT sync_status, wallet_id, to_wallet_id, type, amount FROM transactions WHERE id = ?",
+    [id],
+  );
 
   if (!current) return;
 
-  await db.withTransactionAsync(async () => {
-    // Revert saldo wallet jika ada
-    if (current.wallet_id) {
-      const operator = current.type === "income" ? "-" : "+"; // Kebalikan dari transaksi
-      await db.runAsync(
-        `UPDATE wallets SET balance = balance ${operator} ?, sync_status = 'pending_update', updated_at = ? WHERE id = ?`,
-        [current.amount, Date.now(), current.wallet_id],
-      );
-    }
+  await runInTransaction(db, async () => {
+    const now = Date.now();
+    // Revert saldo wallet (1 dompet untuk income/expense, 2 dompet untuk transfer)
+    await applyTransactionBalanceEffect(db, current, -1, now);
 
     if (current.sync_status === "pending_create") {
       // Belum pernah disync ke server, aman untuk hard delete
@@ -302,7 +391,7 @@ export async function deleteTransaction(id: string): Promise<void> {
       // Soft delete: tandai untuk dihapus saat sync berikutnya
       await db.runAsync(
         "UPDATE transactions SET sync_status = 'pending_delete', updated_at = ? WHERE id = ?",
-        [Date.now(), id],
+        [now, id],
       );
     }
   });
@@ -319,6 +408,7 @@ const TRANSACTION_UPDATABLE_FIELDS: ReadonlySet<string> = new Set([
   "note",
   "date",
   "wallet_id",
+  "to_wallet_id",
   "profile_id",
   "receipt_id",
   "source",
@@ -326,7 +416,7 @@ const TRANSACTION_UPDATABLE_FIELDS: ReadonlySet<string> = new Set([
 
 export async function updateTransaction(
   id: string,
-  data: Partial<Omit<Transaction, "id" | "created_at">>,
+  data: Partial<TransactionInput>,
 ): Promise<void> {
   const db = await getInitializedDatabase();
   const safeEntries = Object.entries(data).filter(([key]) => TRANSACTION_UPDATABLE_FIELDS.has(key));
@@ -335,21 +425,43 @@ export async function updateTransaction(
   const current = await db.getFirstAsync<{
     type: Transaction["type"];
     amount: number;
+    category: string;
     wallet_id: string | null;
+    to_wallet_id: string | null;
     profile_id: string | null;
     sync_status: string;
   }>(
-    "SELECT type, amount, wallet_id, profile_id, sync_status FROM transactions WHERE id = ?",
+    "SELECT type, amount, category, wallet_id, to_wallet_id, profile_id, sync_status FROM transactions WHERE id = ?",
     [id],
   );
   if (!current) return;
 
+  const nextType = data.type ?? current.type;
+  const nextToWalletId =
+    nextType === "transfer"
+      ? data.to_wallet_id !== undefined
+        ? (data.to_wallet_id?.trim() || null)
+        : current.to_wallet_id
+      : null;
+
+  const nextCategory =
+    nextType === "transfer"
+      ? (data.category !== undefined ? data.category.trim() : current.category?.trim()) || "transfer"
+      : (data.category ?? current.category);
+
   const nextTransaction = {
     ...current,
     ...data,
-    wallet_id: data.wallet_id !== undefined ? data.wallet_id ?? null : current.wallet_id,
-    profile_id: data.profile_id !== undefined ? data.profile_id ?? null : current.profile_id,
+    type: nextType,
+    category: nextCategory,
+    wallet_id: data.wallet_id !== undefined ? (data.wallet_id ?? null) : current.wallet_id,
+    to_wallet_id: nextToWalletId,
+    profile_id: data.profile_id !== undefined ? (data.profile_id ?? null) : current.profile_id,
   };
+
+  if (nextTransaction.type === "transfer") {
+    validateTransferWallets(nextTransaction.wallet_id, nextTransaction.to_wallet_id);
+  }
 
   if (nextTransaction.wallet_id) {
     const wallet = await db.getFirstAsync<{ profile_id: string | null }>(
@@ -363,55 +475,65 @@ export async function updateTransaction(
 
   // Cek apakah transaksi ini pending_create, jika ya biarkan pending_create, jika tidak ubah jadi pending_update
   let newStatus = "pending_update";
-  if (current?.sync_status === "pending_create") {
+  if (current.sync_status === "pending_create") {
     newStatus = "pending_create";
   }
 
   const balanceAffectsWallet =
     current.wallet_id !== nextTransaction.wallet_id ||
+    current.to_wallet_id !== nextTransaction.to_wallet_id ||
     current.amount !== nextTransaction.amount ||
     current.type !== nextTransaction.type;
 
-  const mappedEntries = safeEntries.map(([key]) => {
+  const mappedEntries: Array<readonly [string, unknown]> = safeEntries.map(([key]) => {
     if (key === "wallet_id") return [key, nextTransaction.wallet_id] as const;
+    if (key === "to_wallet_id") return [key, nextTransaction.to_wallet_id] as const;
+    if (key === "category") return [key, nextTransaction.category] as const;
     if (key === "profile_id") return [key, nextTransaction.profile_id] as const;
     return [key, nextTransaction[key as keyof typeof nextTransaction]] as const;
   });
 
-  const profileAlreadyIncluded = mappedEntries.some(([key]) => key === "profile_id");
-  if (!profileAlreadyIncluded && nextTransaction.profile_id !== current.profile_id) {
+  if (
+    !mappedEntries.some(([key]) => key === "to_wallet_id") &&
+    nextTransaction.to_wallet_id !== current.to_wallet_id
+  ) {
+    mappedEntries.push(["to_wallet_id", nextTransaction.to_wallet_id]);
+  }
+  if (
+    !mappedEntries.some(([key]) => key === "category") &&
+    nextTransaction.category !== current.category
+  ) {
+    mappedEntries.push(["category", nextTransaction.category]);
+  }
+  if (
+    !mappedEntries.some(([key]) => key === "profile_id") &&
+    nextTransaction.profile_id !== current.profile_id
+  ) {
     mappedEntries.push(["profile_id", nextTransaction.profile_id]);
   }
 
   const fields = mappedEntries.map(([key]) => `${key} = ?`).join(", ");
-  const values = [...mappedEntries.map(([, val]) => val), newStatus, Date.now(), id];
 
-  await db.withTransactionAsync(async () => {
-    if (balanceAffectsWallet && current.wallet_id) {
-      const revertOperator = current.type === "income" ? "-" : "+";
-      await db.runAsync(
-        `UPDATE wallets SET balance = balance ${revertOperator} ?, sync_status = 'pending_update', updated_at = ? WHERE id = ?`,
-        [current.amount, Date.now(), current.wallet_id],
-      );
+  await runInTransaction(db, async () => {
+    const now = Date.now();
+    if (balanceAffectsWallet) {
+      await applyTransactionBalanceEffect(db, current, -1, now);
     }
 
+    const values = [...mappedEntries.map(([, val]) => val), newStatus, now, id];
     await db.runAsync(
       `UPDATE transactions SET ${fields}, sync_status = ?, updated_at = ? WHERE id = ?`,
       values as (string | number | null)[],
     );
 
-    if (balanceAffectsWallet && nextTransaction.wallet_id) {
-      const applyOperator = nextTransaction.type === "income" ? "+" : "-";
-      await db.runAsync(
-        `UPDATE wallets SET balance = balance ${applyOperator} ?, sync_status = 'pending_update', updated_at = ? WHERE id = ?`,
-        [nextTransaction.amount, Date.now(), nextTransaction.wallet_id],
-      );
+    if (balanceAffectsWallet) {
+      await applyTransactionBalanceEffect(db, nextTransaction, 1, now);
     }
   });
 }
 
 /**
- * Hitung ringkasan bulan ini
+ * Hitung ringkasan bulan ini (mengecualikan transfer)
  */
 export async function fetchMonthlySummary(profileId?: string, userEmail?: string): Promise<{
   totalIncome: number;
@@ -419,28 +541,26 @@ export async function fetchMonthlySummary(profileId?: string, userEmail?: string
 }> {
   const db = await getInitializedDatabase();
   const start = startOfMonth().getTime();
-  const incomeParams: (string | number)[] = ["income", start];
-  const expenseParams: (string | number)[] = ["expense", start];
-  const baseQuery =
-    "SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE sync_status != 'pending_delete' AND type = ? AND date >= ?";
+  const params: (string | number)[] = [start];
+  let query =
+    "SELECT type, COALESCE(SUM(amount), 0) as total FROM transactions WHERE sync_status != 'pending_delete' AND type != 'transfer' AND date >= ?";
+  query = applyAccessibleTransactionScope(query, params, profileId, userEmail);
+  query += " GROUP BY type";
 
-  const income = await db.getFirstAsync<{ total: number }>(
-    applyAccessibleTransactionScope(baseQuery, incomeParams, profileId, userEmail),
-    incomeParams,
-  );
-  const expense = await db.getFirstAsync<{ total: number }>(
-    applyAccessibleTransactionScope(baseQuery, expenseParams, profileId, userEmail),
-    expenseParams,
-  );
+  const rows = await db.getAllAsync<{ type: string; total: number }>(query, params);
 
-  return {
-    totalIncome: income?.total ?? 0,
-    totalExpense: expense?.total ?? 0,
-  };
+  let totalIncome = 0;
+  let totalExpense = 0;
+  for (const row of rows) {
+    if (row.type === "income") totalIncome += Number(row.total ?? 0);
+    else if (row.type === "expense") totalExpense += Number(row.total ?? 0);
+  }
+
+  return { totalIncome, totalExpense };
 }
 
 /**
- * Hitung ringkasan per kategori untuk laporan
+ * Hitung ringkasan per kategori untuk laporan (mengecualikan transfer)
  */
 export async function fetchCategorySummary(
   type: "expense" | "income",
@@ -452,7 +572,7 @@ export async function fetchCategorySummary(
   const db = await getInitializedDatabase();
   let query = `SELECT category, SUM(amount) as total, COUNT(*) as count
      FROM transactions
-     WHERE type = ? AND date >= ? AND date <= ?`;
+     WHERE type = ? AND type != 'transfer' AND date >= ? AND date <= ?`;
   const params: any[] = [type, startDate, endDate];
 
   query += " AND sync_status != 'pending_delete'";
@@ -476,50 +596,96 @@ export async function fetchCategorySummary(
 }
 
 /**
- * Ambil data per bulan untuk 6 bulan terakhir
+ * Ambil data per bulan untuk 6 bulan terakhir dalam satu query SQLite
+ * (menggantikan 12 query berurutan, mengecualikan transfer).
  */
 export async function fetchMonthlyData(profileId?: string, userEmail?: string): Promise<MonthlySummary[]> {
   const db = await getInitializedDatabase();
-  const results: MonthlySummary[] = [];
+  const now = new Date();
+  const buckets: MonthlySummary[] = [];
+  const bucketByKey = new Map<string, MonthlySummary>();
 
   for (let i = 5; i >= 0; i--) {
-    const d = new Date();
-    d.setDate(1);
-    d.setMonth(d.getMonth() - i);
-    d.setHours(0, 0, 0, 0);
-
-    const endD = new Date(d);
-    endD.setMonth(endD.getMonth() + 1);
-    endD.setDate(0);
-    endD.setHours(23, 59, 59, 999);
-
-    const getQuery = (type: string) => {
-      let q =
-        "SELECT COALESCE(SUM(amount), 0) as total FROM transactions WHERE type = ? AND date >= ? AND date <= ?";
-      const p: any[] = [type, d.getTime(), endD.getTime()];
-      q += " AND sync_status != 'pending_delete'";
-      q = applyAccessibleTransactionScope(q, p, profileId, userEmail);
-      return { q, p };
-    };
-
-    const incomeQ = getQuery("income");
-    const income = await db.getFirstAsync<{ total: number }>(incomeQ.q, incomeQ.p);
-
-    const expenseQ = getQuery("expense");
-    const expense = await db.getFirstAsync<{ total: number }>(expenseQ.q, expenseQ.p);
-
-    const totalIncome = income?.total ?? 0;
-    const totalExpense = expense?.total ?? 0;
-
-    results.push({
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1, 0, 0, 0, 0);
+    const entry: MonthlySummary = {
       month: d.getMonth() + 1,
       year: d.getFullYear(),
-      totalIncome,
-      totalExpense,
-      balance: totalIncome - totalExpense,
-    });
+      totalIncome: 0,
+      totalExpense: 0,
+      balance: 0,
+    };
+    buckets.push(entry);
+    bucketByKey.set(`${entry.year}-${entry.month}`, entry);
   }
 
-  return results;
+  const windowStart = new Date(now.getFullYear(), now.getMonth() - 5, 1, 0, 0, 0, 0).getTime();
+  const windowEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999).getTime();
+
+  let query =
+    "SELECT type, amount, date FROM transactions WHERE sync_status != 'pending_delete' AND type != 'transfer' AND date >= ? AND date <= ?";
+  const params: (string | number)[] = [windowStart, windowEnd];
+  query = applyAccessibleTransactionScope(query, params, profileId, userEmail);
+
+  const rows = await db.getAllAsync<{ type: string; amount: number; date: number }>(query, params);
+
+  for (const row of rows) {
+    const d = new Date(row.date);
+    const entry = bucketByKey.get(`${d.getFullYear()}-${d.getMonth() + 1}`);
+    if (!entry) continue;
+    if (row.type === "income") {
+      entry.totalIncome += Number(row.amount ?? 0);
+    } else if (row.type === "expense") {
+      entry.totalExpense += Number(row.amount ?? 0);
+    }
+  }
+
+  for (const entry of buckets) {
+    entry.balance = entry.totalIncome - entry.totalExpense;
+  }
+
+  return buckets;
+}
+
+export interface CashflowRow {
+  type: "income" | "expense";
+  amount: number;
+  date: number;
+}
+
+/**
+ * Ambil deret arus kas (income & expense, mengecualikan transfer) langsung dari
+ * SQLite untuk `days` hari terakhir (7 / 30 / 90 hari) dengan filter dompet opsional.
+ */
+export async function fetchCashflowSeries(
+  days: number,
+  walletId?: string | null,
+  profileId?: string,
+  userEmail?: string,
+): Promise<CashflowRow[]> {
+  const db = await getInitializedDatabase();
+  const now = Date.now();
+  const safeDays = Math.max(1, Math.floor(days));
+  const from = now - safeDays * 24 * 60 * 60 * 1000;
+
+  let query =
+    "SELECT type, amount, date FROM transactions WHERE sync_status != 'pending_delete' AND type != 'transfer' AND date >= ? AND date <= ?";
+  const params: (string | number)[] = [from, now];
+
+  if (walletId) {
+    query += " AND wallet_id = ?";
+    params.push(walletId);
+  }
+
+  query = applyAccessibleTransactionScope(query, params, profileId, userEmail);
+  query += " ORDER BY date ASC";
+
+  const rows = await db.getAllAsync<{ type: string; amount: number; date: number }>(query, params);
+  return rows
+    .filter((row): row is CashflowRow => row.type === "income" || row.type === "expense")
+    .map((row) => ({
+      type: row.type,
+      amount: Number(row.amount ?? 0),
+      date: row.date,
+    }));
 }
 

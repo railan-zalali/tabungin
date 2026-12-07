@@ -33,13 +33,17 @@ export interface ParseResult {
     categoryMatched: boolean;
 }
 
-// Pola jumlah: dua cabang agar angka panjang tanpa suffix tetap terbaca.
+// Pola jumlah: tiga cabang agar suffix, titik ribuan Indonesia, dan angka polos
+// semua terbaca dengan benar.
 //   Cabang 1: angka + suffix (rb/ribu/k/jt/juta), opsional dengan desimal.
 //              `\b` di akhir suffix mencegah 'k' terambil dari kata seperti
 //              "kopi" (yang akan salah dikenali sebagai suffix 'k').
-//   Cabang 2: angka 4+ digit tanpa suffix (dianggap rupiah penuh).
-// Contoh yang cocok: "28rb", "1.5jt", "500 ribu", "2 juta", "28000", "350000".
+//   Cabang 2: angka dengan pemisah titik ribuan Indonesia tanpa suffix
+//              (mis. "28.000", "1.500.000", "+2.500.000").
+//   Cabang 3: angka 4+ digit tanpa suffix (dianggap rupiah penuh).
+// Contoh yang cocok: "28rb", "1.5jt", "500 ribu", "2 juta", "28.000", "28000".
 const AMOUNT_PATTERN_WITH_SUFFIX = /(\d+(?:[.,]\d+)?)\s*(jt|juta|rb|ribu|k)\b/i;
+const AMOUNT_PATTERN_DOT_THOUSANDS = /\b(\d{1,3}(?:\.\d{3})+)\b/;
 const AMOUNT_PATTERN_PLAIN = /\b(\d{4,})\b/;
 
 /**
@@ -54,19 +58,22 @@ export function parseCommand(input: string): ParseResult | null {
     const isIncome = raw.startsWith('+');
     const cleaned = isIncome ? raw.slice(1).trim() : raw;
 
-    // 2. Cari jumlah. Dua strategi: dengan suffix dulu, lalu angka panjang polos.
+    // 2. Cari jumlah: bandingkan posisi kemunculan antara suffix, titik ribuan,
+    //    dan angka polos (tie-breaker: suffix > titik ribuan > polos).
     const matchSuffix = cleaned.match(AMOUNT_PATTERN_WITH_SUFFIX);
+    const matchDotThousands = cleaned.match(AMOUNT_PATTERN_DOT_THOUSANDS);
     const matchPlain = cleaned.match(AMOUNT_PATTERN_PLAIN);
-    // Pilih match yang muncul lebih dulu di string — agar "100rb" lebih diutamakan
-    // daripada "100" di "100rb kopi" (suffix match selalu menang pada posisi awal).
-    const match = pickEarlierMatch(matchSuffix, matchPlain);
+    const match = pickEarlierMatch(pickEarlierMatch(matchSuffix, matchDotThousands), matchPlain);
     if (!match || !match[1]) return null;
 
-    const numericPart = match[1].replace(',', '.');
+    const isDotThousands = match === matchDotThousands;
+    const numericPart = isDotThousands
+        ? match[1].replace(/\./g, '')
+        : match[1].replace(',', '.');
     const base = Number.parseFloat(numericPart);
     if (!Number.isFinite(base) || base <= 0) return null;
 
-    const suffix = ((match[2] ?? '') as string).toLowerCase();
+    const suffix = isDotThousands ? '' : ((match[2] ?? '') as string).toLowerCase();
     const multiplier = NUMBER_SUFFIX[suffix] ?? 1;
     const amount = Math.round(base * multiplier);
 

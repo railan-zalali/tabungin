@@ -12,6 +12,16 @@
       "resizeMode": "contain",
       "backgroundColor": "#0EAD69"
     },
+    "ios": {
+      "bundleIdentifier": "com.tabungin.app",
+      "buildNumber": "1",
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSCameraUsageDescription": "Tabungin membutuhkan akses kamera untuk memindai struk belanja dan kode QR undangan dompet.",
+        "NSPhotoLibraryUsageDescription": "Tabungin membutuhkan akses galeri foto untuk memilih gambar struk belanja atau kode QR undangan dompet.",
+        "NSFaceIDUsageDescription": "Tabungin menggunakan Face ID untuk mengunci dan melindungi data keuanganmu."
+      }
+    },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
@@ -32,6 +42,7 @@
         }
       ],
       "expo-camera",
+      "expo-image-picker",
       "expo-sharing",
       "expo-build-properties"
     ],

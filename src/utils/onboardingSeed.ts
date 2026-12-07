@@ -23,6 +23,7 @@ export async function seedFromOnboarding(
     }
 
     if (preferences.goalName && preferences.goalAmount > 0) {
+        const now = Date.now();
         await useSavingStore.getState().addGoal({
             name: preferences.goalName,
             target_amount: preferences.goalAmount,
@@ -32,8 +33,8 @@ export async function seedFromOnboarding(
             saving_per_period: Math.max(Math.round(preferences.goalAmount / 12), 1),
             period_type: 'monthly',
             color: preferences.color,
-            start_date: Date.now(),
-            estimated_date: Date.now(),
+            start_date: now,
+            estimated_date: now + 90 * 86_400_000,
             is_completed: false,
             reminder_enabled: false,
             reminder_time: null,

@@ -1,14 +1,15 @@
 /**
- * Konfigurasi deep link (PRD §10.1 NAV-5).
+ * Konfigurasi deep link (PRD §10.1 NAV-5, P1-UI-03a).
  *
  * PENTING: path di sini adalah kontrak publik — mengubahnya memutus tautan lama
- * yang sudah tersebar di luar aplikasi. Karena itu struktur navigasi berubah
- * (Dompet & Setelan pindah dari dock tab ke root stack, PRD §7.1) tetapi
- * path-nya sendiri tidak berubah:
+ * yang sudah tersebar di luar aplikasi. Semua domain target (`targets`,
+ * `budget`, `savings/*`, `debts/*`) diarahkan ke satu stack `Main > Targets`
+ * tanpa duplikasi route di root stack:
  *   - `my-wallets`, `wallets/*` tetap di root.
  *   - `settings`, `profile` tetap di root.
- *   - `budget` tetap di root.
- *   - `savings*` tetap tersedia; tab Target mendapat path tambahan `targets`.
+ *   - `targets`, `budget`, `savings`, `debts` mengarah ke `Main > Targets > TargetHub`.
+ *   - `savings/add`, `savings/:goalId`, `debts/add`, `debts/:debtId` mengarah
+ *     ke layar anak di `Main > Targets`.
  */
 export const linking = {
     prefixes: ['tabungin://'],
@@ -28,20 +29,17 @@ export const linking = {
                     },
                     Targets: {
                         screens: {
-                            TargetHub: 'targets',
+                            TargetHub: {
+                                path: 'targets',
+                                alias: [':initialSegment(budget|savings|debts)'],
+                            },
+                            AddSavingGoal: 'savings/add',
+                            SavingDetail: 'savings/:goalId',
+                            AddDebt: 'debts/add',
+                            DebtDetail: 'debts/:debtId',
                         },
                     },
                     Report: 'report',
-                },
-            },
-            Budget: 'budget',
-            // Path lama dipertahankan agar deep link yang sudah dibagikan
-            // (`tabungin://savings/...`) tidak ikut mati (NAV-5).
-            Savings: {
-                screens: {
-                    SavingList: 'savings',
-                    AddSavingGoal: 'savings/add',
-                    SavingDetail: 'savings/:goalId',
                 },
             },
             Wallets: {
@@ -58,7 +56,6 @@ export const linking = {
                     Profile: 'profile',
                 },
             },
-            NotFound: '*',
         },
     },
 };

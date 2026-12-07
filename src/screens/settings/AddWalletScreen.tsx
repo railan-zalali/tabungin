@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -39,7 +39,11 @@ export function AddWalletScreen() {
   const styles = React.useMemo(() => getStyles(colors), [colors]);
 
   const routeWallet = route.params?.wallet;
-  const currentWallet = routeWallet ? (wallets.find((w: any) => w.id === routeWallet.id) || routeWallet) : null;
+  const routeWalletId = route.params?.walletId;
+  const targetWalletId = routeWallet?.id ?? routeWalletId;
+  const currentWallet = targetWalletId
+    ? wallets.find((w) => w.id === targetWalletId) || routeWallet || null
+    : null;
   const isEditing = !!currentWallet;
 
   const [name, setName] = useState(currentWallet?.name || '');
@@ -50,6 +54,24 @@ export function AddWalletScreen() {
   );
   const [isDefault, setIsDefault] = useState(currentWallet?.is_default || false);
   const [isLoading, setIsLoading] = useState(false);
+  const hydratedWalletIdRef = useRef<string | null>(currentWallet?.id ?? null);
+
+  useEffect(() => {
+    if (routeWalletId && !wallets.some((w) => w.id === routeWalletId)) {
+      loadWallets();
+    }
+  }, [routeWalletId, wallets, loadWallets]);
+
+  useEffect(() => {
+    if (currentWallet && hydratedWalletIdRef.current !== currentWallet.id) {
+      hydratedWalletIdRef.current = currentWallet.id;
+      setName(currentWallet.name || '');
+      setType(currentWallet.type || 'general');
+      setColor(currentWallet.color || WalletColorChoices[0]);
+      setBalance(formatInputRupiah(currentWallet.balance.toString()));
+      setIsDefault(!!currentWallet.is_default);
+    }
+  }, [currentWallet]);
 
   const handleSave = async () => {
     if (!name.trim()) {
@@ -90,7 +112,7 @@ export function AddWalletScreen() {
   const selectedType = WALLET_TYPES.find((item) => item.id === type);
 
   return (
-    <ScreenShell>
+    <ScreenShell topInset={false}>
       <AppScreenHeader
         title={isEditing ? 'Edit Dompet' : 'Tambah Dompet'}
         subtitle="Tentukan tipe, warna, dan konteks dompet dengan jelas."

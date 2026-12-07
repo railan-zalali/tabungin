@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Switch, Text, TouchableOpacity, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import * as LocalAuthentication from 'expo-local-authentication';
 import type { SettingsNavigationProp } from '../../types/navigation';
 import { BorderRadius } from '../../constants/theme';
 import { FontFamily, FontSize, Typography } from '../../constants/typography';
@@ -85,7 +86,14 @@ export function SettingsScreen() {
     const { contentBottomSpacing } = useScreenLayout();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
     const reducedMotion = useReducedMotion();
-    const { user, logout, deleteAccount, biometricEnabled, setBiometricEnabled } = useAuthStore();
+    const {
+        user,
+        logout,
+        deleteAccount,
+        biometricEnabled,
+        setBiometricEnabled,
+        authenticateWithBiometric,
+    } = useAuthStore();
     const { unreadCount } = useNotificationStore();
     const {
         saveReceiptImages,
@@ -161,6 +169,53 @@ export function SettingsScreen() {
         );
     };
 
+    const handleBiometricToggle = async (value: boolean) => {
+        if (!value) {
+            await setBiometricEnabled(false);
+            return;
+        }
+
+        try {
+            const hasHardware = await LocalAuthentication.hasHardwareAsync();
+            if (!hasHardware) {
+                Alert.alert(
+                    'Biometrik tidak tersedia',
+                    'Perangkat ini tidak mendukung autentikasi sidik jari atau pengenalan wajah.',
+                    [{ text: 'Oke' }],
+                );
+                return;
+            }
+
+            const isEnrolled = await LocalAuthentication.isEnrolledAsync();
+            if (!isEnrolled) {
+                Alert.alert(
+                    'Biometrik belum diatur',
+                    'Tambahkan sidik jari atau Face ID di pengaturan perangkat terlebih dahulu sebelum mengaktifkan kunci biometrik.',
+                    [{ text: 'Oke' }],
+                );
+                return;
+            }
+
+            const verified = await authenticateWithBiometric();
+            if (!verified) {
+                Alert.alert(
+                    'Verifikasi dibatalkan',
+                    'Kunci biometrik belum diaktifkan karena verifikasi gagal atau dibatalkan.',
+                    [{ text: 'Oke' }],
+                );
+                return;
+            }
+
+            await setBiometricEnabled(true);
+        } catch {
+            Alert.alert(
+                'Gagal mengaktifkan biometrik',
+                'Terjadi kendala saat memeriksa biometrik perangkat. Coba lagi nanti.',
+                [{ text: 'Oke' }],
+            );
+        }
+    };
+
     const handleLogout = () => {
         Alert.alert('Keluar', 'Yakin ingin keluar dari aplikasi?', [
             { text: 'Batal', style: 'cancel' },
@@ -221,7 +276,13 @@ export function SettingsScreen() {
 
     return (
         <ScreenShell topInset={false} bottomInset surfaceVariant="alt">
-            <AppScreenHeader title="Pengaturan" subtitle="Akun, tampilan, data, dan ruang kolaborasi ada di satu tempat." variant="transparent" />
+            <AppScreenHeader
+                title="Setelan"
+                subtitle="Akun, tampilan, data, dan ruang kolaborasi ada di satu tempat."
+                showBack
+                onBackPress={() => navigation.goBack()}
+                variant="transparent"
+            />
 
             <ScrollView
                 showsVerticalScrollIndicator={false}
@@ -451,9 +512,17 @@ export function SettingsScreen() {
                     <SettingRow
                         icon="chart-pie"
                         tone="success"
-                        title="Budget bulanan"
+                        title="Anggaran bulanan"
                         subtitle="Atur batas kategori supaya arus kas bulanan lebih terjaga."
-                        onPress={() => navigation.navigate('Budget')}
+                        onPress={() =>
+                            navigation.navigate('Main', {
+                                screen: 'Targets',
+                                params: {
+                                    screen: 'TargetHub',
+                                    params: { initialSegment: 'budget' },
+                                },
+                            })
+                        }
                     />
                     <View style={styles.divider} />
                     <SettingRow
@@ -499,7 +568,7 @@ export function SettingsScreen() {
                         rightElement={
                             <Switch
                                 value={biometricEnabled}
-                                onValueChange={setBiometricEnabled}
+                                onValueChange={handleBiometricToggle}
                                 accessibilityLabel="Kunci biometrik"
                                 accessibilityHint="Gunakan sidik jari atau wajah untuk membuka aplikasi"
                                 trackColor={{ false: colors.surfaceMuted, true: colors.primaryLight }}

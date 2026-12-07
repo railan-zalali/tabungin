@@ -1,3 +1,4 @@
+import { useEffect, useMemo } from 'react';
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -72,9 +73,21 @@ export const useThemeStore = create<ThemeState>()(
                 }
                 return next as ThemeState;
             },
+            onRehydrateStorage: () => (state) => {
+                if (state?.textSize) {
+                    setActiveTextScale(state.textSize);
+                }
+            },
         }
     )
 );
+
+setActiveTextScale(useThemeStore.getState().textSize);
+useThemeStore.subscribe((state, prev) => {
+    if (state.textSize !== prev.textSize) {
+        setActiveTextScale(state.textSize);
+    }
+});
 
 // Daftarkan listener sistem sekali di module level (bukan di hook agar tidak
 // muncul duplikat subscription tiap render).
@@ -110,37 +123,28 @@ function rgba(hex: string, alpha: number) {
     return `rgba(${r}, ${g}, ${b}, ${clamp(alpha, 0, 1)})`;
 }
 
-function mix(hexA: string, hexB: string, weight: number) {
+/**
+ * Campurkan `hexA` ke atas `hexB` dengan bobot `weight` (0..1) untuk `hexA`.
+ * Contoh: `mix(primary, surface, 0.08)` → 8% `primary` + 92% `surface`.
+ */
+export function mix(hexA: string, hexB: string, weight: number) {
     const ratio = clamp(weight, 0, 1);
     const a = hexToRgb(hexA);
     const b = hexToRgb(hexB);
 
     const toHex = (value: number) => Math.round(value).toString(16).padStart(2, '0');
     const mixed = {
-        r: a.r * (1 - ratio) + b.r * ratio,
-        g: a.g * (1 - ratio) + b.g * ratio,
-        b: a.b * (1 - ratio) + b.b * ratio,
+        r: a.r * ratio + b.r * (1 - ratio),
+        g: a.g * ratio + b.g * (1 - ratio),
+        b: a.b * ratio + b.b * (1 - ratio),
     };
 
     return `#${toHex(mixed.r)}${toHex(mixed.g)}${toHex(mixed.b)}`;
 }
 
-export function useTheme() {
-    const { mode, textSize, hapticEnabled } = useThemeStore();
-    const { profiles, activeProfileId } = useProfileStore();
-
-    // published ke constants/typography supaya FontSize/LineHeight/Typography
-    // ikut skala di seluruh app (lihat catatan di typography.ts).
-    setActiveTextScale(textSize);
-
-    const activeProfile = profiles.find((profile) => profile.id === activeProfileId);
-    const primaryColor = activeProfile?.color || BaseColors.primary;
-
-    // Warna profil berganti → interpolate dari warna lama (Konsep C §C.1.4).
-    driveAccentTransition(primaryColor);
-    const isDark = mode === 'dark';
+function buildThemePalette(isDark: boolean, primaryColor: string) {
     const neutralBase = isDark ? BaseColors.dark : BaseColors;
-    const primaryDark = mix(primaryColor, isDark ? '#08110D' : '#10231A', isDark ? 0.42 : 0.28);
+    const primaryDark = mix(isDark ? '#08110D' : '#10231A', primaryColor, isDark ? 0.42 : 0.35);
     const primarySoft = rgba(primaryColor, isDark ? 0.28 : 0.14);
     const primaryStrong = rgba(primaryColor, isDark ? 0.4 : 0.2);
     const surfaceGlass = neutralBase.surfaceGlass;
@@ -162,6 +166,7 @@ export function useTheme() {
         surfaceGlass,
         surfaceInset: neutralBase.surfaceInset,
         surfaceMuted: neutralBase.surfaceMuted,
+        glassOverlay: neutralBase.glassOverlay,
         textPrimary: neutralBase.textPrimary,
         textSecondary: neutralBase.textSecondary,
         textTertiary: neutralBase.textTertiary,
@@ -195,7 +200,7 @@ export function useTheme() {
         heroStroke: 'rgba(255,255,255,0.16)',
         onHeroMuted: 'rgba(255,255,255,0.82)',
         heroPill: 'rgba(255,255,255,0.94)',
-        heroStart: mix(primaryColor, isDark ? '#FFFFFF' : neutralBase.surface, isDark ? 0.08 : 0.10),
+        heroStart: mix(isDark ? '#FFFFFF' : neutralBase.surface, primaryColor, isDark ? 0.08 : 0.10),
         heroEnd: primaryDark,
         heroSoft: primaryStrong,
         pageHeader: rgba(neutralBase.surfaceElevated, isDark ? 0.88 : 0.78),
@@ -214,7 +219,7 @@ export function useTheme() {
         formFieldBg: isDark ? rgba('#FFFFFF', 0.04) : neutralBase.surface,
         formFieldError: isDark ? rgba(BaseColors.danger, 0.2) : mix(BaseColors.danger, neutralBase.surface, 0.08),
         listRowPressed: isDark ? rgba('#FFFFFF', 0.06) : rgba(primaryColor, 0.05),
-        actionTint: mix(primaryColor, isDark ? '#D8FFE8' : '#FFFFFF', isDark ? 0.22 : 0.18),
+        actionTint: mix(primaryColor, neutralBase.surface, isDark ? 0.16 : 0.08),
         energeticHighlight: isDark ? rgba(BaseColors.warning, 0.18) : 'rgba(255, 149, 0, 0.12)',
         energeticBorder: isDark ? rgba(BaseColors.warning, 0.3) : 'rgba(255, 149, 0, 0.26)',
     };
@@ -238,15 +243,45 @@ export function useTheme() {
         heroMuted: [colors.heroSurface, colors.surfaceElevated, colors.heroOverlay] as const,
     };
 
-    return {
-        colors,
-        gradients,
-        shadow,
-        motion: Motion,
-        isDark,
-        mode,
-        textSize,
-        textScale: getTextScale(textSize),
-        hapticEnabled,
-    };
+    return { colors, gradients, shadow };
+}
+
+export function useTheme() {
+    const mode = useThemeStore((state) => state.mode);
+    const textSize = useThemeStore((state) => state.textSize);
+    const hapticEnabled = useThemeStore((state) => state.hapticEnabled);
+    const rawPrimaryColor = useProfileStore((state) => {
+        const activeProfile = state?.profiles?.find((profile) => profile.id === state.activeProfileId);
+        return activeProfile?.color || BaseColors.primary;
+    });
+    const primaryColor =
+        typeof rawPrimaryColor === 'string' && /^#[0-9a-fA-F]{3,6}$/.test(rawPrimaryColor)
+            ? rawPrimaryColor
+            : BaseColors.primary;
+
+    // Warna profil berganti → interpolate dari warna lama (Konsep C §C.1.4).
+    useEffect(() => {
+        driveAccentTransition(primaryColor);
+    }, [primaryColor]);
+
+    const isDark = mode === 'dark';
+    const palette = useMemo(
+        () => buildThemePalette(isDark, primaryColor),
+        [isDark, primaryColor]
+    );
+
+    return useMemo(
+        () => ({
+            colors: palette.colors,
+            gradients: palette.gradients,
+            shadow: palette.shadow,
+            motion: Motion,
+            isDark,
+            mode,
+            textSize,
+            textScale: getTextScale(textSize),
+            hapticEnabled,
+        }),
+        [palette, isDark, mode, textSize, hapticEnabled]
+    );
 }

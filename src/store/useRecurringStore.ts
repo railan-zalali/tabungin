@@ -13,6 +13,7 @@ import { useAuthStore } from './useAuthStore';
 
 interface RecurringState {
   recurringTransactions: RecurringTransaction[];
+  activeRecurringTransactions: RecurringTransaction[];
   isLoading: boolean;
 
   loadRecurringTransactions: () => Promise<void>;
@@ -26,6 +27,7 @@ interface RecurringState {
 
 export const useRecurringStore = create<RecurringState>((set, get) => ({
   recurringTransactions: [],
+  activeRecurringTransactions: [],
   isLoading: false,
 
   loadRecurringTransactions: async () => {
@@ -40,7 +42,10 @@ export const useRecurringStore = create<RecurringState>((set, get) => ({
         console.warn('Recurring sync skipped, falling back to local cache:', error);
       }
       const transactions = await fetchLocalRecurringTransactions(userId);
-      set({ recurringTransactions: transactions });
+      set({
+        recurringTransactions: transactions,
+        activeRecurringTransactions: transactions.filter((tx) => tx.is_active),
+      });
     } finally {
       set({ isLoading: false });
     }
@@ -58,7 +63,7 @@ export const useRecurringStore = create<RecurringState>((set, get) => ({
         console.warn('Recurring sync skipped, falling back to local cache:', error);
       }
       const transactions = await fetchActiveRecurringTransactions(userId);
-      set({ recurringTransactions: transactions });
+      set({ activeRecurringTransactions: transactions });
     } finally {
       set({ isLoading: false });
     }
@@ -76,11 +81,15 @@ export const useRecurringStore = create<RecurringState>((set, get) => ({
       console.warn('Recurring background sync failed after add:', error);
     });
 
-    set((state) => ({
-      recurringTransactions: [...state.recurringTransactions, newTransaction].sort(
+    set((state) => {
+      const recurringTransactions = [...state.recurringTransactions, newTransaction].sort(
         (a, b) => a.next_occurrence - b.next_occurrence
-      ),
-    }));
+      );
+      return {
+        recurringTransactions,
+        activeRecurringTransactions: recurringTransactions.filter((tx) => tx.is_active),
+      };
+    });
   },
 
   updateRecurringTransaction: async (id, updates) => {
@@ -92,11 +101,15 @@ export const useRecurringStore = create<RecurringState>((set, get) => ({
       });
     }
 
-    set((state) => ({
-      recurringTransactions: state.recurringTransactions.map((tx) =>
-        tx.id === id ? { ...tx, ...updates } : tx
-      ).sort((a, b) => a.next_occurrence - b.next_occurrence),
-    }));
+    set((state) => {
+      const recurringTransactions = state.recurringTransactions
+        .map((tx) => (tx.id === id ? { ...tx, ...updates } : tx))
+        .sort((a, b) => a.next_occurrence - b.next_occurrence);
+      return {
+        recurringTransactions,
+        activeRecurringTransactions: recurringTransactions.filter((tx) => tx.is_active),
+      };
+    });
   },
 
   deleteRecurringTransaction: async (id) => {
@@ -108,9 +121,13 @@ export const useRecurringStore = create<RecurringState>((set, get) => ({
       });
     }
 
-    set((state) => ({
-      recurringTransactions: state.recurringTransactions.filter((tx) => tx.id !== id),
-    }));
+    set((state) => {
+      const recurringTransactions = state.recurringTransactions.filter((tx) => tx.id !== id);
+      return {
+        recurringTransactions,
+        activeRecurringTransactions: state.activeRecurringTransactions.filter((tx) => tx.id !== id),
+      };
+    });
   },
 
   toggleRecurringTransaction: async (id) => {
@@ -119,12 +136,22 @@ export const useRecurringStore = create<RecurringState>((set, get) => ({
 
     const isActive = !transaction.is_active;
     await updateRecurringTransaction(id, { is_active: isActive });
+    const userId = useAuthStore.getState().user?.id;
+    if (userId) {
+      syncRemoteRecurringTransactions(userId).catch((error) => {
+        console.warn('Recurring background sync failed after toggle:', error);
+      });
+    }
 
-    set((state) => ({
-      recurringTransactions: state.recurringTransactions.map((tx) =>
+    set((state) => {
+      const recurringTransactions = state.recurringTransactions.map((tx) =>
         tx.id === id ? { ...tx, is_active: isActive } : tx
-      ),
-    }));
+      );
+      return {
+        recurringTransactions,
+        activeRecurringTransactions: recurringTransactions.filter((tx) => tx.is_active),
+      };
+    });
   },
 
   generateNextOccurrence: (transaction) => {

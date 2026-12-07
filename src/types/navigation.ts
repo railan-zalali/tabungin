@@ -18,10 +18,7 @@ export type RootStackParamList = {
     Login: undefined;
     Register: OnboardingPreferences | undefined;
     ForgotPassword: undefined;
-    AuthCallback: undefined;
     Main: NavigatorScreenParams<TabParamList>;
-    Budget: undefined;
-    Savings: NavigatorScreenParams<SavingStackParamList>;
     InsightDetail: undefined;
     /**
      * PRD §7.1 / NAV-4: Dompet dan Setelan tidak lagi menjadi tab dock.
@@ -33,7 +30,9 @@ export type RootStackParamList = {
     Settings: NavigatorScreenParams<SettingsStackParamList>;
 };
 
-export type WalletRouteParams = { wallet?: Wallet } | undefined;
+export type WalletRouteParams = { wallet?: Wallet; walletId?: string } | undefined;
+
+export type TargetSegment = 'savings' | 'debts' | 'budget';
 
 // Bottom Tab Navigator
 //
@@ -49,7 +48,7 @@ export type TabParamList = {
 /** Stack tab Target (PRD §10.5 TGT-1). */
 export type TargetStackParamList = {
     /** Layar dengan segmented control: Tabungan · Utang & Piutang · Anggaran. */
-    TargetHub: undefined;
+    TargetHub: { initialSegment?: TargetSegment } | undefined;
     AddSavingGoal: { editId?: string } | undefined;
     SavingDetail: { goalId: string };
     AddDebt: { editId?: string } | undefined;
@@ -69,6 +68,8 @@ export type TransactionStackParamList = {
         | {
               editId?: string;
               type?: 'income' | 'expense';
+              /** Dompet awal yang dipilih (opsional, mis. dari filter dompet aktif). */
+              walletId?: string;
               /** Nominal awal dalam rupiah. */
               amount?: number;
               /** Nama kategori hasil parse. */
@@ -86,9 +87,6 @@ export type TransactionStackParamList = {
     /** Layar scan struk (PRD OCR Integration §4.2). */
     OcrScan: undefined;
     RecurringTransaction: undefined;
-    DebtList: undefined;
-    AddDebt: { editId?: string } | undefined;
-    DebtDetail: { debtId: string };
 };
 
 // Saving Stack

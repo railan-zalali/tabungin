@@ -10,18 +10,21 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as ImagePicker from "expo-image-picker";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { ReceiptCameraOverlay } from "../../constants/colors";
 import { BorderRadius } from "../../constants/theme";
 import { FontFamily, FontSize, Typography } from "../../constants/typography";
 import { useScreenLayout } from "../../hooks/useScreenLayout";
+import { useCategoryStore } from "../../store/useCategoryStore";
 import { useOcrStore } from "../../store/useOcrStore";
 import { useProfileStore } from "../../store/useProfileStore";
 import { useTransactionStore } from "../../store/useTransactionStore";
 import { useWalletStore } from "../../store/useWalletStore";
 import { useTheme } from "../../store/useThemeStore";
 import { showToast } from "../../components/common/Toast";
+import { normalizeCategoryId } from "../../utils/categoryResolver";
 import { HapticPattern } from "../../utils/hapticPatterns";
 import { ocrService } from "../../services/ocrService";
 import type { OcrPrefill, OcrErrorKind } from "../../types/ocr";
@@ -35,6 +38,8 @@ import { StatePanel } from "../../components/common/StatePanel";
 import { CameraViewfinder } from "../../components/ocr/CameraViewfinder";
 import { OcrConfirmationForm, type OcrPrefillDraft } from "../../components/ocr/OcrConfirmationForm";
 import { OcrProcessingOverlay } from "../../components/ocr/OcrProcessingOverlay";
+
+const OCR_TIPS_SEEN_KEY = "tabungin_ocr_tips_seen";
 
 const TIPS = [
     {
@@ -72,7 +77,7 @@ const ERROR_COPY: Record<
     timeout: {
         icon: "timer-alert-outline",
         title: "Analisis terlalu lama",
-        description: "Analisis struk memakan waktu terlalu lama. Coba jpeg/UKURAN lebih kecil, atau pilih foto galeri.",
+        description: "Analisis struk memakan waktu terlalu lama. Coba foto dengan ukuran lebih kecil, atau pilih foto galeri.",
     },
     engine: {
         icon: "engine-off-outline",
@@ -90,7 +95,7 @@ export function OcrScanScreen() {
     const navigation = useNavigation<TransactionNavigationProp<"OcrScan">>();
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
-    const { contentBottomSpacing } = useScreenLayout();
+    const { contentBottomSpacing, insets } = useScreenLayout();
 
     const {
         status,
@@ -98,7 +103,6 @@ export function OcrScanScreen() {
         progress,
         imageUri,
         extractedData,
-        error,
         errorKind,
         receiptId,
         saveReceiptImages,
@@ -112,6 +116,7 @@ export function OcrScanScreen() {
     const [picking, setPicking] = useState(false);
     const [saving, setSaving] = useState(false);
     const ocrAvailable = ocrService.isAvailable();
+    const idleScrollRef = useRef<ScrollView | null>(null);
 
     // Receipt yang hasilnya sudah diteruskan ke form tidak boleh dibuang saat
     // layar unmount. Ref dipakai karena cleanup unmount melihat nilai terakhir.
@@ -124,6 +129,28 @@ export function OcrScanScreen() {
     useEffect(() => {
         reset();
     }, [reset]);
+
+    // P1-UI-02: pengguna yang sudah pernah melihat tips langsung masuk kamera
+    // saat membuka layar scan (hanya jika mesin OCR tersedia).
+    useEffect(() => {
+        if (!ocrAvailable) return;
+        let active = true;
+        AsyncStorage.getItem(OCR_TIPS_SEEN_KEY)
+            .then((seen) => {
+                if (active && seen === "1") {
+                    setMode("camera");
+                }
+            })
+            .catch(() => undefined);
+        return () => {
+            active = false;
+        };
+    }, [ocrAvailable]);
+
+    const handleOpenCamera = useCallback(() => {
+        AsyncStorage.setItem(OCR_TIPS_SEEN_KEY, "1").catch(() => undefined);
+        setMode("camera");
+    }, []);
 
     // Umpan balik haptic perubahan status pipeline (dipanggil di layar, bukan
     // di store, supaya test store tidak ikut menjalankan expo-haptics).
@@ -191,6 +218,7 @@ export function OcrScanScreen() {
 
             const asset = result.canceled ? null : result.assets?.[0];
             if (asset?.uri) {
+                AsyncStorage.setItem(OCR_TIPS_SEEN_KEY, "1").catch(() => undefined);
                 runPipeline(asset.uri, asset.width);
             }
         } catch (pickError) {
@@ -241,7 +269,10 @@ export function OcrScanScreen() {
 
             handedOffRef.current = true;
             reset();
-            navigation.navigate("AddTransaction", { ocrPrefill: prefill });
+            navigation.navigate("AddTransaction", {
+                ocrPrefill: prefill,
+                ...(draft.walletId ? { walletId: draft.walletId } : {}),
+            } as never);
         },
         [draftToPrefill, navigation, normalizeDraft, reset],
     );
@@ -253,8 +284,18 @@ export function OcrScanScreen() {
             const draftAmount = draft.amount ?? extractedData?.amount ?? null;
             if (!draftAmount || draftAmount <= 0) return;
 
-            const walletId = useWalletStore.getState().wallets[0]?.id;
+            const walletState = useWalletStore.getState();
+            const fallbackWalletId =
+                (walletState as { activeWalletId?: string }).activeWalletId
+                ?? walletState.wallets.find((w) => w.is_default)?.id
+                ?? walletState.wallets[0]?.id;
+            const walletId = draft.walletId ?? fallbackWalletId;
             const profileId = useProfileStore.getState().activeProfileId;
+            const canonicalCategory = normalizeCategoryId(
+                draft.category ?? "Lainnya",
+                useCategoryStore.getState().categories,
+                "expense",
+            );
 
             setSaving(true);
             try {
@@ -262,7 +303,7 @@ export function OcrScanScreen() {
                     await useTransactionStore.getState().addTransaction({
                         type: "expense",
                         amount: draftAmount,
-                        category: draft.category ?? "Lainnya",
+                        category: canonicalCategory,
                         note: draft.merchant?.trim() || null,
                         date: draft.date ?? Date.now(),
                         profile_id: profileId ?? "",
@@ -306,7 +347,11 @@ export function OcrScanScreen() {
 
     const handleManual = useCallback(() => {
         void discardCurrentScan();
-        navigation.goBack();
+        if (typeof navigation.replace === "function") {
+            navigation.replace("AddTransaction");
+        } else {
+            navigation.navigate("AddTransaction");
+        }
     }, [discardCurrentScan, navigation]);
 
     // OCR-4: batal dari overlay / layar proses — pipeline berhenti di
@@ -329,6 +374,23 @@ export function OcrScanScreen() {
                     }}
                     busy={status === "processing"}
                 />
+                {status !== "processing" ? (
+                    <TouchableOpacity
+                        style={[styles.cameraTipsBtn, { bottom: insets.bottom + 24 }]}
+                        onPress={() => setMode("idle")}
+                        accessibilityRole="button"
+                        accessibilityLabel="Tips scan struk"
+                        accessibilityHint="Buka panduan pencahayaan dan posisi struk"
+                        testID="ocr-camera-tips-btn"
+                    >
+                        <MaterialCommunityIcons
+                            name="help-circle-outline"
+                            size={24}
+                            color={colors.textInverse}
+                        />
+                        <Text style={styles.cameraTipsLabel}>Tips</Text>
+                    </TouchableOpacity>
+                ) : null}
                 {status === "processing" ? (
                     <OcrProcessingOverlay
                         step={currentStep}
@@ -512,10 +574,16 @@ export function OcrScanScreen() {
                 subtitle="Isi nominal, tanggal, dan merchant otomatis dari foto struk."
                 showClose
                 onClosePress={() => navigation.goBack()}
+                rightAction={{
+                    icon: "help-circle-outline",
+                    label: "Tips scan struk",
+                    onPress: () => idleScrollRef.current?.scrollToEnd({ animated: true }),
+                }}
                 variant="transparent"
             />
 
             <ScrollView
+                ref={idleScrollRef}
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={[styles.content, { paddingBottom: contentBottomSpacing }]}
             >
@@ -527,13 +595,14 @@ export function OcrScanScreen() {
                     <Text style={styles.heroTitle}>Foto struk, transaksi langsung tersimpan</Text>
                     <Text style={styles.heroBody}>
                         Teks dibaca langsung di perangkat — kamu periksa dulu hasilnya, koreksi cukup
-                        ketuk, lalu simpan. Tidak ada struk yang diunggah.
+                        ketuk, lalu simpan. Gambar hanya disinkronkan setelah transaksi disimpan saat
+                        kamu login.
                     </Text>
 
                     <View style={styles.actions}>
                         <Button
                             label="Buka kamera"
-                            onPress={() => setMode("camera")}
+                            onPress={handleOpenCamera}
                             fullWidth
                             icon={<MaterialCommunityIcons name="camera-outline" size={18} color={colors.textInverse} />}
                         />
@@ -589,8 +658,8 @@ export function OcrScanScreen() {
                     <View style={styles.privacyTextWrap}>
                         <Text style={styles.privacyText}>
                             {saveReceiptImages
-                                ? "Gambar struk disimpan lokal dan hanya disinkronkan saat kamu login. Bisa dimatikan di Pengaturan."
-                                : "Gambar struk tidak disimpan. Hanya teks dan hasil ekstraksi yang tersimpan."}
+                                ? "Gambar struk disimpan lokal dan hanya disinkronkan setelah transaksi disimpan saat kamu login. Bisa dimatikan di Pengaturan."
+                                : "Gambar struk tidak disimpan atau diunggah. Hanya teks dan hasil ekstraksi yang tersimpan."}
                         </Text>
                         <Text style={styles.privacyLink}>Ubah di Setelan ›</Text>
                     </View>
@@ -615,6 +684,19 @@ const getStyles = (colors: ReturnType<typeof useTheme>["colors"]) =>
         cameraRoot: {
             flex: 1,
             backgroundColor: ReceiptCameraOverlay.background,
+        },
+        cameraTipsBtn: {
+            position: "absolute",
+            right: 30,
+            width: 64,
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 6,
+        },
+        cameraTipsLabel: {
+            fontFamily: FontFamily.bodyBold,
+            fontSize: FontSize.label,
+            color: ReceiptCameraOverlay.label,
         },
         processingWrap: {
             flex: 1,

@@ -1,7 +1,8 @@
 // Query database untuk tabel saving_goals dan saving_logs
 import { getInitializedDatabase } from './schema';
+import { runInTransaction } from './transaction';
 import { supabase } from '../lib/supabase';
-import type { SavingGoal, SavingLog } from '../types/saving';
+import type { SavingGoal, SavingLog, SavingLogInput } from '../types/saving';
 import type { GoalSharingActivity, GoalSharingMember } from '../types/saving';
 import 'react-native-get-random-values';
 import { v4 as uuidv4 } from 'uuid';
@@ -54,6 +55,7 @@ export async function fetchSavingGoals(
                         SELECT wallet_id
                         FROM wallet_members
                         WHERE lower(user_email) = lower(?)
+                          AND status = 'active'
                           AND sync_status != 'pending_delete'
                     )
                   )
@@ -153,8 +155,10 @@ export async function updateSavingGoal(
 
     if (Object.keys(mapped).length === 0) return;
     
-    // Tambah sync update
-    const fields = Object.keys(mapped).map((k) => `${k} = ?`).join(', ') + ", sync_status = 'pending_update', updated_at = ?";
+    // Tambah sync update tanpa menimpa pending_create
+    const fields =
+        Object.keys(mapped).map((k) => `${k} = ?`).join(', ') +
+        ", sync_status = CASE WHEN sync_status = 'pending_create' THEN 'pending_create' ELSE 'pending_update' END, updated_at = ?";
     const values = [...Object.values(mapped), Date.now(), id];
     
     await db.runAsync(`UPDATE saving_goals SET ${fields} WHERE id = ?`, values);
@@ -166,22 +170,33 @@ export async function updateSavingGoal(
  */
 export async function deleteSavingGoal(id: string): Promise<void> {
     const db = await getInitializedDatabase();
-    
-    const row = await db.getFirstAsync<{ sync_status: string }>('SELECT sync_status FROM saving_goals WHERE id = ?', [id]);
-    
-    if (row?.sync_status === 'pending_create') {
-         await db.runAsync('DELETE FROM saving_goals WHERE id = ?', [id]);
-    } else {
-         await db.runAsync(
-            "UPDATE saving_goals SET sync_status = 'pending_delete', updated_at = ? WHERE id = ?",
-            [Date.now(), id]
+
+    await runInTransaction(db, async () => {
+        const now = Date.now();
+        const row = await db.getFirstAsync<{ sync_status: string }>(
+            'SELECT sync_status FROM saving_goals WHERE id = ?',
+            [id],
         );
-        // Tandai logs terkait juga untuk dihapus
-        await db.runAsync(
-             "UPDATE saving_logs SET sync_status = 'pending_delete', updated_at = ? WHERE goal_id = ?",
-             [Date.now(), id]
-        );
-    }
+
+        if (row?.sync_status === 'pending_create') {
+            await db.runAsync('DELETE FROM saving_logs WHERE goal_id = ?', [id]);
+            await db.runAsync('DELETE FROM saving_goals WHERE id = ?', [id]);
+        } else {
+            await db.runAsync(
+                "UPDATE saving_goals SET sync_status = 'pending_delete', updated_at = ? WHERE id = ?",
+                [now, id],
+            );
+            // Hard delete logs yang belum tersinkron, soft delete sisanya
+            await db.runAsync(
+                "DELETE FROM saving_logs WHERE goal_id = ? AND sync_status = 'pending_create'",
+                [id],
+            );
+            await db.runAsync(
+                "UPDATE saving_logs SET sync_status = 'pending_delete', updated_at = ? WHERE goal_id = ?",
+                [now, id],
+            );
+        }
+    });
 }
 
 /**
@@ -189,10 +204,14 @@ export async function deleteSavingGoal(id: string): Promise<void> {
  */
 export async function fetchSavingLogs(goalId: string): Promise<SavingLog[]> {
     const db = await getInitializedDatabase();
-    return await db.getAllAsync<SavingLog>(
+    const rows = await db.getAllAsync<SavingLog>(
         "SELECT * FROM saving_logs WHERE goal_id = ? AND sync_status != 'pending_delete' ORDER BY date DESC",
         [goalId]
     );
+    return rows.map((row) => ({
+        ...row,
+        actor_name: row.actor_name ?? null,
+    }));
 }
 
 /**
@@ -248,34 +267,35 @@ export async function getSharingActivityLog(goalId: string): Promise<GoalSharing
 }
 
 export async function insertSavingLog(
-    data: Omit<SavingLog, 'id' | 'created_at'>
+    data: SavingLogInput
 ): Promise<SavingLog> {
     const db = await getInitializedDatabase();
     const id = uuidv4();
     const created_at = Date.now();
     const updated_at = created_at;
+    const actor_name = data.actor_name?.trim() || null;
 
     // Lakukan INSERT + UPDATE dalam satu transaction agar atomic
-    await db.withTransactionAsync(async () => {
+    await runInTransaction(db, async () => {
         await db.runAsync(
-            'INSERT INTO saving_logs (id, goal_id, amount, note, date, created_at, updated_at, sync_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-            [id, data.goal_id, data.amount, data.note || null, data.date, created_at, updated_at, 'pending_create']
+            'INSERT INTO saving_logs (id, goal_id, amount, note, date, actor_name, created_at, updated_at, sync_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [id, data.goal_id, data.amount, data.note || null, data.date, actor_name, created_at, updated_at, 'pending_create']
         );
         
-        // Update goal amount & trigger sync update
+        // Update goal amount & pertahankan pending_create bila belum tersinkron
         await db.runAsync(
-            "UPDATE saving_goals SET current_amount = current_amount + ?, sync_status = 'pending_update', updated_at = ? WHERE id = ?",
+            "UPDATE saving_goals SET current_amount = current_amount + ?, sync_status = CASE WHEN sync_status = 'pending_create' THEN 'pending_create' ELSE 'pending_update' END, updated_at = ? WHERE id = ?",
             [data.amount, updated_at, data.goal_id]
         );
         
         // Tandai goal selesai jika current_amount >= target_amount
         await db.runAsync(
-            `UPDATE saving_goals SET is_completed = 1, sync_status = 'pending_update', updated_at = ?
+            `UPDATE saving_goals SET is_completed = 1, sync_status = CASE WHEN sync_status = 'pending_create' THEN 'pending_create' ELSE 'pending_update' END, updated_at = ?
              WHERE id = ? AND is_completed = 0 AND current_amount >= target_amount`,
             [updated_at, data.goal_id]
         );
     });
 
-    return { id, created_at, ...data };
+    return { id, created_at, ...data, actor_name };
 }
 

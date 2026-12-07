@@ -6,12 +6,13 @@
 //   - CMD-7: a11y label/hint/live-region pada command bar.
 //   - CMD-3/§9.3 #7: shake dipanggil saat parse gagal (regresi yang pernah ada).
 import React from 'react';
+import * as RN from 'react-native';
 import { Text } from 'react-native';
 import { fireEvent, render } from '@testing-library/react-native';
 import { AttentionBentoTile, type AttentionItem } from '../../src/components/bento/AttentionBentoTile';
 import { BudgetRingBentoTile } from '../../src/components/bento/BudgetRingBentoTile';
 import { GoalProgressBentoTile } from '../../src/components/bento/GoalProgressBentoTile';
-import { BentoGrid } from '../../src/components/common/BentoGrid';
+import { BentoGrid, BentoTile } from '../../src/components/common/BentoGrid';
 import type { BudgetWithSpent } from '../../src/database/budgetQueries';
 
 function makeBudget(overrides: Partial<BudgetWithSpent> = {}): BudgetWithSpent {
@@ -140,6 +141,10 @@ describe('GoalProgressBentoTile (HOME-4)', () => {
 });
 
 describe('BentoGrid', () => {
+    afterEach(() => {
+        jest.restoreAllMocks();
+    });
+
     it('merender seluruh anak di dalam grid', () => {
         const { getByText } = render(
             <BentoGrid>
@@ -149,5 +154,65 @@ describe('BentoGrid', () => {
         );
         expect(getByText('Kiri')).toBeTruthy();
         expect(getByText('Kanan')).toBeTruthy();
+    });
+
+    it('mengelompokkan 2 ubin width="half" ke satu baris flexDirection row di layar 360dp dan 320dp', () => {
+        const dimSpy = jest.spyOn(RN.Dimensions, 'get').mockReturnValue({
+            width: 360,
+            height: 800,
+            scale: 2,
+            fontScale: 1,
+        });
+
+        const { getByTestId, getByText } = render(
+            <BentoGrid>
+                <BentoTile width="full"><Text>Hero</Text></BentoTile>
+                <BentoTile width="half"><Text>Anggaran</Text></BentoTile>
+                <BentoTile width="half"><Text>Target</Text></BentoTile>
+            </BentoGrid>
+        );
+
+        expect(getByText('Hero')).toBeTruthy();
+        expect(getByText('Anggaran')).toBeTruthy();
+        expect(getByText('Target')).toBeTruthy();
+
+        const pairRow = getByTestId('bento-row-pair');
+        const flatStyle = RN.StyleSheet.flatten(pairRow.props.style);
+        expect(flatStyle.flexDirection).toBe('row');
+        expect(pairRow.children).toHaveLength(2);
+
+        dimSpy.mockReturnValue({ width: 320, height: 640, scale: 2, fontScale: 1 });
+        const compact = render(
+            <BentoGrid>
+                <BentoTile width="half"><Text>Kiri 320</Text></BentoTile>
+                <BentoTile width="half"><Text>Kanan 320</Text></BentoTile>
+            </BentoGrid>
+        );
+        expect(compact.getByTestId('bento-row-pair')).toBeTruthy();
+    });
+
+    it('jatuh ke 1 kolom di bawah 320dp atau saat columns={1}', () => {
+        jest.spyOn(RN.Dimensions, 'get').mockReturnValue({
+            width: 300,
+            height: 640,
+            scale: 2,
+            fontScale: 1,
+        });
+
+        const narrow = render(
+            <BentoGrid>
+                <BentoTile width="half"><Text>A</Text></BentoTile>
+                <BentoTile width="half"><Text>B</Text></BentoTile>
+            </BentoGrid>
+        );
+        expect(narrow.queryByTestId('bento-row-pair')).toBeNull();
+
+        const forced = render(
+            <BentoGrid columns={1}>
+                <BentoTile width="half"><Text>C</Text></BentoTile>
+                <BentoTile width="half"><Text>D</Text></BentoTile>
+            </BentoGrid>
+        );
+        expect(forced.queryByTestId('bento-row-pair')).toBeNull();
     });
 });

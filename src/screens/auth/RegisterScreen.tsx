@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -39,7 +39,7 @@ export function RegisterScreen() {
     const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
     const route = useRoute<RouteProp<RootStackParamList, 'Register'>>();
     const preferences = route.params;
-    const { register, authError } = useAuthStore();
+    const { register, authError, clearError: clearAuthError } = useAuthStore();
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
     const [name, setName] = useState('');
@@ -49,6 +49,10 @@ export function RegisterScreen() {
     const [errors, setErrors] = useState<Record<string, string>>({});
     const [isLoading, setIsLoading] = useState(false);
     const strength = useMemo(() => getStrength(password), [password]);
+
+    useEffect(() => {
+        return () => clearAuthError();
+    }, [clearAuthError]);
 
     const clearError = (field: string) => {
         setErrors((prev) => {
@@ -94,23 +98,28 @@ export function RegisterScreen() {
         }
     };
 
+    const navigateToLogin = () => {
+        clearAuthError();
+        navigation.navigate('Login');
+    };
+
     return (
         <AuthScreenLayout
-            eyebrow="Bangun basis yang kuat"
-            title="Mulai dengan akun utama yang siap dipakai lintas profil dan dompet."
-            subtitle="Pendaftaran tetap ringkas, tetapi cukup solid untuk dipakai jangka panjang dan kolaboratif."
+            eyebrow="Mulai bersama Tabungin"
+            title="Buat akun untuk mengatur keuangan harian lebih rapi."
+            subtitle="Satu akun untuk mengelola dompet pribadi, dompet bersama, dan target tabunganmu."
             icon="account-plus-outline"
             topAction={{
                 label: 'Kembali ke login',
-                onPress: () => navigation.navigate('Login'),
+                onPress: navigateToLogin,
                 icon: 'arrow-left',
             }}
             footerAction={{
                 label: 'Sudah punya akun? Masuk saja',
-                onPress: () => navigation.navigate('Login'),
+                onPress: navigateToLogin,
             }}
         >
-            <FormSection title="Buat akun baru" subtitle="Isi identitas utama dulu. Detail lain bisa dirapikan nanti di pengaturan.">
+            <FormSection title="Buat akun baru" subtitle="Isi data berikut untuk mulai mencatat keuanganmu.">
                 <Input
                     label="Nama Lengkap"
                     value={name}

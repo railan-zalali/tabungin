@@ -210,4 +210,33 @@ describe('removeTransaction — pembersihan receipt yatim (T5/CMD-2)', () => {
         expect(deleteReceiptSpy).not.toHaveBeenCalled();
         expect(deleteImageSpy).not.toHaveBeenCalled();
     });
+
+    it('memperbarui listTotals di memori setelah transaksi dihapus', async () => {
+        fetchReceiptSpy.mockResolvedValue(null);
+        mockFetchTotals.mockResolvedValueOnce({
+            count: 2,
+            totalIncome: 500_000,
+            totalExpense: 120_000,
+        });
+
+        useTransactionStore.setState({
+            transactions: [{ id: 'tx-1' } as never, { id: 'tx-2' } as never, { id: 'tx-3' } as never],
+            recentTransactions: [{ id: 'tx-1' } as never],
+            listTotals: { count: 3, totalIncome: 500_000, totalExpense: 200_000 },
+        });
+
+        await useTransactionStore.getState().removeTransaction('tx-1');
+
+        expect(mockFetchTotals).toHaveBeenCalledWith(
+            expect.objectContaining({
+                profile_id: 'p1',
+                userEmail: 'budi@mail.com',
+            }),
+        );
+        expect(useTransactionStore.getState().listTotals).toEqual({
+            count: 2,
+            totalIncome: 500_000,
+            totalExpense: 120_000,
+        });
+    });
 });

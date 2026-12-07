@@ -29,6 +29,8 @@ type State = {
     tail: Promise<void>;
     /** > 0 berarti ada transaksi yang sedang berjalan di koneksi ini. */
     depth: number;
+    /** Promise nested/re-entrant yang sedang menumpang transaksi aktif. */
+    joined: Set<Promise<unknown>>;
 };
 
 const states = new WeakMap<SQLiteDatabase, State>();
@@ -38,37 +40,66 @@ const noop = () => {};
 function stateOf(db: SQLiteDatabase): State {
     let state = states.get(db);
     if (!state) {
-        state = { tail: Promise.resolve(), depth: 0 };
+        state = { tail: Promise.resolve(), depth: 0, joined: new Set() };
         states.set(db, state);
     }
     return state;
 }
 
+function supportsExecAsync(db: SQLiteDatabase): boolean {
+    return typeof (db as { execAsync?: unknown }).execAsync === 'function';
+}
+
+async function drainJoined(state: State): Promise<void> {
+    while (state.joined.size > 0) {
+        await Promise.allSettled([...state.joined]);
+    }
+}
+
 /** Transaksi paling luar: BEGIN/COMMIT, dengan antrean. */
 async function runExclusive<T>(db: SQLiteDatabase, state: State, task: () => Promise<T>): Promise<T> {
-    await db.execAsync('BEGIN');
+    const useExplicitSql = supportsExecAsync(db);
+    if (useExplicitSql) {
+        await db.execAsync('BEGIN');
+    }
     state.depth = 1;
     try {
         const result = await task();
+        await drainJoined(state);
         state.depth = 0;
-        await db.execAsync('COMMIT');
+        if (useExplicitSql) {
+            await db.execAsync('COMMIT');
+        }
         return result;
     } catch (error) {
+        await drainJoined(state);
         state.depth = 0;
-        // Jangan biarkan kegagalan rollback menutupi error asli.
-        await db.execAsync('ROLLBACK').catch(noop);
+        if (useExplicitSql) {
+            // Jangan biarkan kegagalan rollback menutupi error asli.
+            await db.execAsync('ROLLBACK').catch(noop);
+        }
         throw error;
     }
 }
 
 /** Dipanggil dari dalam transaksi yang sedang berjalan: gabung, tanpa BEGIN. */
-async function joinRunning<T>(state: State, task: () => Promise<T>): Promise<T> {
+function joinRunning<T>(state: State, task: () => Promise<T>): Promise<T> {
     state.depth += 1;
-    try {
-        return await task();
-    } finally {
-        state.depth -= 1;
-    }
+    const run = (async () => {
+        try {
+            return await task();
+        } finally {
+            state.depth = Math.max(0, state.depth - 1);
+        }
+    })();
+
+    const tracked = run.then(noop, noop);
+    state.joined.add(tracked);
+    tracked.finally(() => {
+        state.joined.delete(tracked);
+    });
+
+    return run;
 }
 
 /**

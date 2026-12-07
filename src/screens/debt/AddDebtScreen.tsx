@@ -1,6 +1,6 @@
 // Tambah / edit utang & piutang.
 import React, { useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View, Platform } from 'react-native';
+import { Alert, KeyboardAvoidingView, ScrollView, StyleSheet, Text, TouchableOpacity, View, Platform } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
 import DateTimePicker from '@react-native-community/datetimepicker';
@@ -25,18 +25,18 @@ import { SectionHeader } from '../../components/common/SectionHeader';
 import { SegmentedControl } from '../../components/common/SegmentedControl';
 import { WalletSelector } from '../../components/saving/WalletSelector';
 import type { DebtType } from '../../types/debt';
-import type { TransactionNavigationProp, TransactionStackParamList } from '../../types/navigation';
+import type { TargetNavigationProp, TargetStackParamList } from '../../types/navigation';
 
-type AddDebtRoute = RouteProp<TransactionStackParamList, 'AddDebt'>;
+type AddDebtRoute = RouteProp<TargetStackParamList, 'AddDebt'>;
 type TypeTab = 'debt' | 'receivable';
 
 export function AddDebtScreen() {
-    const navigation = useNavigation<TransactionNavigationProp<'AddDebt'>>();
+    const navigation = useNavigation<TargetNavigationProp<'AddDebt'>>();
     const route = useRoute<AddDebtRoute>();
     const editId = route.params?.editId;
 
     const { colors } = useTheme();
-    const { contentBottomSpacing } = useScreenLayout();
+    const { insets } = useScreenLayout();
     const styles = useMemo(() => getStyles(colors), [colors]);
 
     const user = useAuthStore((state) => state.user);
@@ -90,6 +90,7 @@ export function AddDebtScreen() {
 
     const amount = parseRupiah(amountInput);
     const selectedWallet = wallets.find((wallet) => wallet.id === selectedWalletId) ?? null;
+    const isReceivable = debtType === 'receivable';
     const typeLabel = getDebtTypeLabel(debtType);
 
     const validate = (): boolean => {
@@ -107,6 +108,7 @@ export function AddDebtScreen() {
         if (!validate()) return;
         setSubmitting(true);
         try {
+            const nextStatus = editing ? editing.status : ('active' as const);
             const payload = {
                 user_id: user?.id ?? '',
                 type: debtType as DebtType,
@@ -116,28 +118,36 @@ export function AddDebtScreen() {
                 interest_rate: Number(interestInput) || 0,
                 due_date: dueDate,
                 note: note.trim() || null,
-                status: 'active' as const,
+                status: nextStatus,
                 wallet_id: selectedWallet?.id ?? null,
                 profile_id: selectedWallet?.profile_id ?? activeProfileId,
             };
 
             if (editing) {
+                const nextRemaining =
+                    editing.status === 'paid' ? 0 : Math.min(editing.remaining_amount, amount);
                 await editDebt(editing.id, {
                     ...payload,
                     // Sisa tagihan tidak boleh melebihi total setelah nominal diubah.
-                    remaining_amount: Math.min(editing.remaining_amount, amount),
+                    remaining_amount: nextRemaining,
                 });
                 await cancelDebtReminder(editing.id);
-                await scheduleDebtReminder({
-                    ...editing,
-                    ...payload,
-                });
+                if (nextStatus === 'active') {
+                    await scheduleDebtReminder({
+                        ...editing,
+                        ...payload,
+                        remaining_amount: nextRemaining,
+                    });
+                }
             } else {
                 const created = await addDebt(payload);
                 await scheduleDebtReminder(created);
             }
 
             navigation.goBack();
+        } catch (error) {
+            console.error('[AddDebt] Gagal menyimpan catatan:', error);
+            Alert.alert('Gagal menyimpan', `Data ${typeLabel.toLowerCase()} belum berhasil disimpan. Coba lagi.`);
         } finally {
             setSubmitting(false);
         }
@@ -147,20 +157,32 @@ export function AddDebtScreen() {
         dueDate ? formatDateLong(dueDate) : 'Tidak ada jatuh tempo';
 
     return (
-        <ScreenShell topInset={false} bottomInset surfaceVariant="alt">
+        <ScreenShell topInset={false} bottomInset={false} surfaceVariant="alt">
             <AppScreenHeader
-                title={editId ? 'Ubah Utang' : 'Catat Utang'}
-                subtitle={`Rincian ${typeLabel.toLowerCase()} beserta jatuh tempo dan sumber dananya.`}
+                title={
+                    editId
+                        ? isReceivable
+                            ? 'Ubah Piutang'
+                            : 'Ubah Utang'
+                        : isReceivable
+                          ? 'Catat Piutang'
+                          : 'Catat Utang'
+                }
+                subtitle={`Rincian ${typeLabel.toLowerCase()} beserta jatuh tempo dan ${isReceivable ? 'dompet tujuannya' : 'sumber dananya'}.`}
                 showClose
                 onClosePress={() => navigation.goBack()}
                 variant="transparent"
             />
 
-            <ScrollView
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={[styles.content, { paddingBottom: contentBottomSpacing + 96 }]}
-                keyboardShouldPersistTaps="handled"
+            <KeyboardAvoidingView
+                behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                style={styles.flex}
             >
+                <ScrollView
+                    showsVerticalScrollIndicator={false}
+                    contentContainerStyle={styles.content}
+                    keyboardShouldPersistTaps="handled"
+                >
                 {/* MOT-3: empat blok form masuk bertingkat lewat <Reveal>. */}
                 <Reveal index={0} style={styles.block}>
                     <SectionHeader title="Jenis" subtitle="Arah uang: keluar sebagai utang, masuk sebagai piutang." />
@@ -186,8 +208,8 @@ export function AddDebtScreen() {
                         error={errors.counterparty}
                     />
                     <Input
-                        label="Email (opsional)"
-                        placeholder="dipakai untuk mengundang"
+                        label="Email kontak (opsional)"
+                        placeholder="Contoh: nama@email.com"
                         value={counterpartyEmail}
                         onChangeText={setCounterpartyEmail}
                         keyboardType="email-address"
@@ -217,7 +239,7 @@ export function AddDebtScreen() {
                     />
                     <Input
                         label="Catatan — opsional"
-                        placeholder="Contoh: pinjaman modal usaha"
+                        placeholder={isReceivable ? 'Contoh: pinjaman teman' : 'Contoh: pinjaman modal usaha'}
                         value={note}
                         onChangeText={setNote}
                         leftIcon="note-text-outline"
@@ -272,8 +294,12 @@ export function AddDebtScreen() {
 
                 <Reveal index={3} style={styles.block}>
                     <SectionHeader
-                        title="Sumber dana"
-                        subtitle="Pembayaran nanti dicatat ke dompet yang kamu pilih di sini."
+                        title={isReceivable ? 'Dompet tujuan' : 'Sumber dana'}
+                        subtitle={
+                            isReceivable
+                                ? 'Penerimaan nanti dicatat ke dompet yang kamu pilih di sini.'
+                                : 'Pembayaran nanti dicatat ke dompet yang kamu pilih di sini.'
+                        }
                     />
                     <WalletSelector
                         wallets={wallets}
@@ -292,29 +318,48 @@ export function AddDebtScreen() {
                         }
                     />
                 </Reveal>
-            </ScrollView>
+                </ScrollView>
 
-            <View style={styles.footer}>
-                <TouchableOpacity
-                    style={[styles.saveButton, submitting && styles.saveButtonDisabled]}
-                    onPress={handleSave}
-                    disabled={submitting}
-                    accessibilityRole="button"
-                    accessibilityLabel="Simpan utang"
-                >
-                    <Text style={styles.saveButtonText}>
-                        {submitting ? 'Menyimpan...' : editing ? 'Simpan Perubahan' : 'Simpan Utang'}
-                    </Text>
-                </TouchableOpacity>
-            </View>
+                <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
+                    <TouchableOpacity
+                        style={[styles.saveButton, submitting && styles.saveButtonDisabled]}
+                        onPress={handleSave}
+                        disabled={submitting}
+                        accessibilityRole="button"
+                        accessibilityLabel={
+                            editing
+                                ? isReceivable
+                                    ? 'Simpan perubahan piutang'
+                                    : 'Simpan perubahan utang'
+                                : isReceivable
+                                  ? 'Simpan piutang'
+                                  : 'Simpan utang'
+                        }
+                    >
+                        <Text style={styles.saveButtonText}>
+                            {submitting
+                                ? 'Menyimpan...'
+                                : editing
+                                  ? 'Simpan Perubahan'
+                                  : isReceivable
+                                    ? 'Simpan Piutang'
+                                    : 'Simpan Utang'}
+                        </Text>
+                    </TouchableOpacity>
+                </View>
+            </KeyboardAvoidingView>
         </ScreenShell>
     );
 }
 
 const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     StyleSheet.create({
+        flex: {
+            flex: 1,
+        },
         content: {
             paddingHorizontal: 20,
+            paddingBottom: 32,
             gap: 24,
         },
         block: {
@@ -361,13 +406,8 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
             color: colors.textPrimary,
         },
         footer: {
-            position: 'absolute',
-            left: 0,
-            right: 0,
-            bottom: 0,
             paddingHorizontal: 20,
             paddingTop: 12,
-            paddingBottom: 24,
             backgroundColor: colors.surfaceElevated,
             borderTopWidth: 1,
             borderTopColor: colors.border,

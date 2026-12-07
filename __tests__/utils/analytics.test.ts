@@ -9,13 +9,18 @@ import {
 } from '../../src/utils/analytics';
 import type { Transaction } from '../../src/types/transaction';
 
-/** 3 Oktober 2026, jam 12 — acuan waktu yang sama untuk semua test. */
-const NOW = new Date(2026, 9, 3, 12, 0, 0).getTime();
+/** 31 Oktober 2026, jam 12 — akhir bulan penuh sebagai acuan baseline. */
+const NOW = new Date(2026, 9, 31, 12, 0, 0).getTime();
+/** 2 Oktober 2026, jam 12 — awal bulan (hari ke-2) untuk uji distorsi bulan parsial. */
+const EARLY_MONTH_NOW = new Date(2026, 9, 2, 12, 0, 0).getTime();
+/** 15 September 2026, jam 12 — tepat pertengahan bulan 30 hari untuk uji pro-rata. */
+const MID_MONTH_NOW = new Date(2026, 8, 15, 12, 0, 0).getTime();
 
 let counter = 0;
 
-function dateMonthsAgo(monthsAgo: number, day = 15): number {
-    const date = new Date(NOW);
+function dateMonthsAgo(monthsAgo: number, day = 15, baseNow = NOW): number {
+    const date = new Date(baseNow);
+    date.setDate(1);
     date.setMonth(date.getMonth() - monthsAgo);
     date.setDate(day);
     return date.getTime();
@@ -85,6 +90,38 @@ describe('calculateSpendingTrend', () => {
         expect(trend.percentChange).toBe(0);
         expect(Math.abs(trend.percentChange)).toBeLessThan(5);
     });
+
+    it('tidak memicu penurunan palsu di awal bulan berjalan (hari ke-2)', () => {
+        const transactions = [
+            // 5 bulan penuh sebelumnya masing-masing Rp 3.000.000
+            ...Array.from({ length: 5 }, (_, index) =>
+                tx({ amount: 3_000_000, date: dateMonthsAgo(5 - index, 15, EARLY_MONTH_NOW) }),
+            ),
+            // Bulan berjalan (baru tanggal 2) baru belanja Rp 200.000
+            tx({ amount: 200_000, date: EARLY_MONTH_NOW }),
+        ];
+
+        const trend = calculateSpendingTrend(transactions, 6, EARLY_MONTH_NOW);
+
+        expect(trend.direction).toBe('flat');
+        expect(trend.percentChange).toBe(0);
+    });
+
+    it('mempro-rata bulan berjalan di pertengahan bulan', () => {
+        const transactions = [
+            // 5 bulan penuh sebelumnya Rp 1.000.000
+            ...Array.from({ length: 5 }, (_, index) =>
+                tx({ amount: 1_000_000, date: dateMonthsAgo(5 - index, 15, MID_MONTH_NOW) }),
+            ),
+            // Tanggal 15 dari 30 hari (50% bulan) sudah belanja Rp 500.000 -> pro-rata Rp 1.000.000
+            tx({ amount: 500_000, date: MID_MONTH_NOW }),
+        ];
+
+        const trend = calculateSpendingTrend(transactions, 6, MID_MONTH_NOW);
+
+        expect(trend.direction).toBe('flat');
+        expect(trend.percentChange).toBe(0);
+    });
 });
 
 describe('detectAnomalies', () => {
@@ -121,6 +158,25 @@ describe('detectAnomalies', () => {
     it('kosong bila sampel kurang dari minimum', () => {
         expect(detectAnomalies([tx({ amount: 100_000 }), tx({ amount: 5_000_000 })])).toEqual([]);
     });
+
+    it('tidak menandai sewa bulanan rutin sebagai anomali dibanding transaksi kopi', () => {
+        const coffees = Array.from({ length: 20 }, (_, i) =>
+            tx({ amount: 30_000, category: 'kopi', date: dateMonthsAgo(i % 3, (i % 25) + 1) }),
+        );
+        const rents = [
+            tx({ amount: 3_000_000, category: 'sewa', date: dateMonthsAgo(2, 1) }),
+            tx({ amount: 3_000_000, category: 'sewa', date: dateMonthsAgo(1, 1) }),
+            tx({ amount: 3_000_000, category: 'sewa', date: dateMonthsAgo(0, 1) }),
+        ];
+
+        expect(detectAnomalies([...coffees, ...rents])).toEqual([]);
+
+        // Tapi kopi tak lazim tetap terdeteksi di dalam kategorinya sendiri
+        const priceyCoffee = tx({ amount: 500_000, category: 'kopi', date: NOW });
+        const anomalies = detectAnomalies([...coffees, ...rents, priceyCoffee]);
+        expect(anomalies).toHaveLength(1);
+        expect(anomalies[0].transaction.id).toBe(priceyCoffee.id);
+    });
 });
 
 describe('predictNextMonthSpending', () => {
@@ -143,6 +199,24 @@ describe('predictNextMonthSpending', () => {
 
     it('nol bila tidak ada pengeluaran', () => {
         expect(predictNextMonthSpending([], 6, NOW)).toBe(0);
+    });
+
+    it('tetap akurat di awal dan pertengahan bulan berjalan lewat normalisasi pro-rata', () => {
+        const earlyTxs = [
+            ...Array.from({ length: 5 }, (_, index) =>
+                tx({ amount: 1_200_000, date: dateMonthsAgo(5 - index, 15, EARLY_MONTH_NOW) }),
+            ),
+            tx({ amount: 80_000, date: EARLY_MONTH_NOW }),
+        ];
+        expect(predictNextMonthSpending(earlyTxs, 6, EARLY_MONTH_NOW)).toBe(1_200_000);
+
+        const midTxs = [
+            ...Array.from({ length: 5 }, (_, index) =>
+                tx({ amount: 1_200_000, date: dateMonthsAgo(5 - index, 15, MID_MONTH_NOW) }),
+            ),
+            tx({ amount: 600_000, date: MID_MONTH_NOW }),
+        ];
+        expect(predictNextMonthSpending(midTxs, 6, MID_MONTH_NOW)).toBe(1_200_000);
     });
 });
 
@@ -225,5 +299,34 @@ describe('compareCategorySpend', () => {
 
     it('null bila tidak ada transaksi', () => {
         expect(compareCategorySpend([], NOW)).toBeNull();
+    });
+
+    it('mengembalikan null di awal bulan agar tidak memicu false drop', () => {
+        const transactions = [
+            tx({ amount: 1_000_000, category: 'makan', date: dateMonthsAgo(1, 10, EARLY_MONTH_NOW) }),
+            tx({ amount: 50_000, category: 'makan', date: EARLY_MONTH_NOW }),
+        ];
+        expect(compareCategorySpend(transactions, EARLY_MONTH_NOW)).toBeNull();
+    });
+
+    it('mempro-rata perbandingan kategori di pertengahan bulan', () => {
+        // Tanggal 15 dari 30 hari: Rp 500rb = laju Rp 1jt/bulan -> datar (null)
+        const flatTxs = [
+            tx({ amount: 1_000_000, category: 'makan', date: dateMonthsAgo(1, 10, MID_MONTH_NOW) }),
+            tx({ amount: 500_000, category: 'makan', date: MID_MONTH_NOW }),
+        ];
+        expect(compareCategorySpend(flatTxs, MID_MONTH_NOW)).toBeNull();
+
+        // Tanggal 15 dari 30 hari: Rp 750rb = laju Rp 1,5jt/bulan -> naik 50%
+        const risingTxs = [
+            tx({ amount: 1_000_000, category: 'makan', date: dateMonthsAgo(1, 10, MID_MONTH_NOW) }),
+            tx({ amount: 750_000, category: 'makan', date: MID_MONTH_NOW }),
+        ];
+        expect(compareCategorySpend(risingTxs, MID_MONTH_NOW)).toEqual({
+            category: 'makan',
+            currentAmount: 750_000,
+            previousAmount: 1_000_000,
+            percentChange: 50,
+        });
     });
 });

@@ -4,6 +4,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import { supabase } from '../../lib/supabase';
 import { getInitializedDatabase } from '../schema';
+import { runInTransaction } from '../transaction';
 
 /**
  * Pastikan profile exists di Supabase sebelum sync wallets
@@ -14,18 +15,20 @@ export async function ensureProfileExistsInSupabase(
     userEmail: string,
 ): Promise<string | null> {
     try {
-        // Cek apakah profile dengan user_id ini ada di Supabase
-        const { data: existingProfile, error: existingProfileError } = await supabase
+        // Ambil profil pertama (terlama) tanpa .maybeSingle() agar tidak crash bila >1 profil ada
+        const { data: existingProfiles, error: existingProfileError } = await supabase
             .from('profiles')
             .select('id')
             .eq('user_id', userId)
-            .maybeSingle();
+            .order('created_at', { ascending: true })
+            .limit(1);
 
         if (existingProfileError) {
             console.error('[Sync] Failed to fetch remote profile:', existingProfileError);
             return null;
         }
 
+        const existingProfile = existingProfiles?.[0];
         if (existingProfile) {
             return existingProfile.id;
         }
@@ -79,10 +82,17 @@ export async function reconcileLocalProfileWithSupabase(
     const canonicalProfile = remoteProfile || activeProfile;
     const createdAt = remoteProfile?.created_at ?? activeProfile?.created_at ?? now;
 
-    await db.withTransactionAsync(async () => {
+    await runInTransaction(db, async () => {
         await db.runAsync(
-            `INSERT OR REPLACE INTO profiles (id, user_id, name, icon, color, created_at, updated_at, sync_status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'synced')`,
+            `INSERT INTO profiles (id, user_id, name, icon, color, created_at, updated_at, sync_status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'synced')
+       ON CONFLICT(id) DO UPDATE SET
+         user_id = excluded.user_id,
+         name = excluded.name,
+         icon = excluded.icon,
+         color = excluded.color,
+         updated_at = excluded.updated_at,
+         sync_status = 'synced'`,
             [
                 remoteProfileId,
                 userId,
@@ -95,7 +105,7 @@ export async function reconcileLocalProfileWithSupabase(
         );
 
         if (currentActiveProfileId && currentActiveProfileId !== remoteProfileId) {
-            const profileTables = ['wallets', 'transactions', 'budgets', 'saving_goals'];
+            const profileTables = ['wallets', 'transactions', 'budgets', 'saving_goals', 'debts', 'receipts'];
 
             for (const tableName of profileTables) {
                 await db.runAsync(
@@ -110,8 +120,7 @@ export async function reconcileLocalProfileWithSupabase(
                     [remoteProfileId, now, currentActiveProfileId],
                 );
             }
-
-            await db.runAsync('DELETE FROM profiles WHERE id = ?', [currentActiveProfileId]);
+            // JANGAN pernah menghapus baris profiles lokal saat rekonsiliasi sync
         }
     });
 

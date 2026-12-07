@@ -1,6 +1,6 @@
 // Zustand store untuk manajemen saving goals dan logs
 import { create } from 'zustand';
-import type { GoalSharingActivity, GoalSharingMember, SavingGoal, SavingLog } from '../types/saving';
+import type { GoalSharingActivity, GoalSharingMember, SavingGoal, SavingLog, SavingLogInput } from '../types/saving';
 import {
     fetchSavingGoals,
     fetchSavingGoalById,
@@ -17,9 +17,9 @@ import {
 import {
     scheduleGoalReminder,
     cancelGoalReminder,
-    rescheduleAllReminders,
     sendGoalCompletedNotification,
 } from '../utils/notificationService';
+import { syncDatabase } from '../database/sync';
 import { useProfileStore } from './useProfileStore';
 import { useAuthStore } from './useAuthStore';
 
@@ -41,7 +41,7 @@ interface SavingState {
     addGoal: (data: Omit<SavingGoal, 'id' | 'created_at'>) => Promise<SavingGoal>;
     editGoal: (id: string, data: Partial<Omit<SavingGoal, 'id' | 'created_at'>>) => Promise<void>;
     removeGoal: (id: string) => Promise<void>;
-    addSavingLog: (data: Omit<SavingLog, 'id' | 'created_at'>) => Promise<SavingLog>;
+    addSavingLog: (data: SavingLogInput) => Promise<SavingLog>;
     clearJustCompleted: () => void;
     setGoalPermission: (goalId: string, userEmail: string, permissionLevel: string) => Promise<void>;
     revokeGoalSharing: (goalId: string, userEmail: string) => Promise<void>;
@@ -71,8 +71,6 @@ export const useSavingStore = create<SavingState>((set, get) => ({
                 activeGoals: all.filter((g) => !g.is_completed),
                 completedGoals: all.filter((g) => g.is_completed),
             });
-            // Re-schedule semua reminder untuk goals aktif
-            await rescheduleAllReminders(all);
         } finally {
             set({ isLoading: false });
         }
@@ -118,6 +116,7 @@ export const useSavingStore = create<SavingState>((set, get) => ({
             await scheduleGoalReminder(goal);
         }
         await get().loadGoals();
+        syncDatabase().catch(console.error);
         return goal;
     },
 
@@ -136,6 +135,7 @@ export const useSavingStore = create<SavingState>((set, get) => ({
         if (get().currentGoal?.id === id) {
             await get().loadGoalById(id);
         }
+        syncDatabase().catch(console.error);
     },
 
     setGoalPermission: async (goalId: string, userEmail: string, permissionLevel: string) => {
@@ -179,10 +179,20 @@ export const useSavingStore = create<SavingState>((set, get) => ({
             activeGoals: state.activeGoals.filter((g) => g.id !== id),
             completedGoals: state.completedGoals.filter((g) => g.id !== id),
         }));
+        syncDatabase().catch(console.error);
     },
 
     addSavingLog: async (data) => {
-        const log = await insertSavingLog(data);
+        const authUser = useAuthStore.getState().user;
+        const actorName =
+            data.actor_name?.trim() ||
+            authUser?.name?.trim() ||
+            authUser?.email?.trim() ||
+            'Kamu';
+        const log = await insertSavingLog({
+            ...data,
+            actor_name: actorName,
+        });
 
         // Reload goal untuk cek apakah baru saja selesai
         const updatedGoal = await fetchSavingGoalById(data.goal_id);
@@ -200,6 +210,7 @@ export const useSavingStore = create<SavingState>((set, get) => ({
         await get().loadGoalById(data.goal_id);
         await get().loadLogs(data.goal_id);
         await get().loadSharingDetails(data.goal_id);
+        syncDatabase().catch(console.error);
         return log;
     },
 

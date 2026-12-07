@@ -78,13 +78,53 @@ describe('calculateNextOccurrence', () => {
         expect(result).toBeLessThanOrEqual(after + 30 * DAY);
     });
 
-    it('rolls over month end correctly (31 Jan -> akhir Feb)', () => {
+    it('rolls over month end correctly (31 Jan -> 28 Feb -> 31 Mar on non-leap year)', () => {
+        const start = new Date(2026, 0, 31, 9, 30).getTime(); // 31 Jan 2026
         const tx = makeRecurring({
             frequency: 'monthly',
-            start_date: new Date(2026, 0, 31).getTime(),
+            start_date: start,
+            day_of_month: 31,
         });
-        const result = new Date(calculateNextOccurrence(tx));
-        // JS Date.normalize: 31 Jan + 1 bulan = 3 Maret (atau 28/29 Feb tergantung tahun)
-        expect(result.getMonth()).not.toBe(0);
+
+        const febTimestamp = calculateNextOccurrence(tx);
+        const febDate = new Date(febTimestamp);
+        expect(febDate.getFullYear()).toBe(2026);
+        expect(febDate.getMonth()).toBe(1); // Februari
+        expect(febDate.getDate()).toBe(28);
+        expect(febDate.getHours()).toBe(9);
+        expect(febDate.getMinutes()).toBe(30);
+
+        // Siklus berikutnya kembali ke 31 Maret (tidak terkunci di tanggal 28)
+        const marTimestamp = calculateNextOccurrence({
+            ...tx,
+            last_generated_at: febTimestamp,
+        });
+        const marDate = new Date(marTimestamp);
+        expect(marDate.getFullYear()).toBe(2026);
+        expect(marDate.getMonth()).toBe(2); // Maret
+        expect(marDate.getDate()).toBe(31);
+    });
+
+    it('clamps 31 Jan to 29 Feb on leap year and restores 31 Mar', () => {
+        const start = new Date(2028, 0, 31).getTime(); // 31 Jan 2028 (kabisat)
+        const tx = makeRecurring({
+            frequency: 'monthly',
+            start_date: start,
+        });
+
+        const febTimestamp = calculateNextOccurrence(tx);
+        const febDate = new Date(febTimestamp);
+        expect(febDate.getFullYear()).toBe(2028);
+        expect(febDate.getMonth()).toBe(1); // Februari
+        expect(febDate.getDate()).toBe(29);
+
+        const marTimestamp = calculateNextOccurrence({
+            ...tx,
+            last_generated_at: febTimestamp,
+        });
+        const marDate = new Date(marTimestamp);
+        expect(marDate.getFullYear()).toBe(2028);
+        expect(marDate.getMonth()).toBe(2); // Maret
+        expect(marDate.getDate()).toBe(31);
     });
 });

@@ -1,5 +1,6 @@
 // Query database untuk tabel debts dan debt_payments
 import { getInitializedDatabase } from './schema';
+import { runInTransaction } from './transaction';
 import 'react-native-get-random-values';
 import { v4 as uuidv4 } from 'uuid';
 import type { Debt, DebtPayment, DebtType, DebtStatus, DebtSummary } from '../types/debt';
@@ -110,8 +111,10 @@ export async function updateDebt(
 
     if (fields.length === 0) return;
 
-    fields.push("updated_at = ?");
-    fields.push("sync_status = 'pending_update'");
+    fields.push('updated_at = ?');
+    fields.push(
+        "sync_status = CASE WHEN sync_status = 'pending_create' THEN 'pending_create' ELSE 'pending_update' END",
+    );
     params.push(now);
     params.push(id);
 
@@ -122,24 +125,40 @@ export async function updateDebt(
 }
 
 /**
- * Soft delete debt
+ * Soft delete debt (atau hard delete bila belum pernah tersinkron)
  */
 export async function deleteDebt(id: string): Promise<void> {
     const db = await getInitializedDatabase();
-    const now = Date.now();
-    await db.runAsync(
-        "UPDATE debts SET sync_status = 'pending_delete', updated_at = ? WHERE id = ?",
-        [now, id],
-    );
-    // Also soft-delete all payments
-    await db.runAsync(
-        "UPDATE debt_payments SET sync_status = 'pending_delete', updated_at = ? WHERE debt_id = ?",
-        [now, id],
-    );
+    await runInTransaction(db, async () => {
+        const now = Date.now();
+        const existing = await db.getFirstAsync<{ sync_status: string }>(
+            'SELECT sync_status FROM debts WHERE id = ?',
+            [id],
+        );
+
+        if (existing?.sync_status === 'pending_create') {
+            await db.runAsync('DELETE FROM debt_payments WHERE debt_id = ?', [id]);
+            await db.runAsync('DELETE FROM debts WHERE id = ?', [id]);
+            return;
+        }
+
+        await db.runAsync(
+            "UPDATE debts SET sync_status = 'pending_delete', updated_at = ? WHERE id = ?",
+            [now, id],
+        );
+        await db.runAsync(
+            "DELETE FROM debt_payments WHERE debt_id = ? AND sync_status = 'pending_create'",
+            [id],
+        );
+        await db.runAsync(
+            "UPDATE debt_payments SET sync_status = 'pending_delete', updated_at = ? WHERE debt_id = ?",
+            [now, id],
+        );
+    });
 }
 
 /**
- * Insert payment untuk debt
+ * Insert payment untuk debt (atomik dalam transaksi, clamp remaining_amount >= 0)
  */
 export async function insertDebtPayment(
     data: Omit<DebtPayment, 'id' | 'created_at' | 'updated_at'>,
@@ -148,44 +167,70 @@ export async function insertDebtPayment(
     const id = uuidv4();
     const now = Date.now();
 
-    await db.runAsync(
-        `INSERT INTO debt_payments (id, debt_id, amount, date, note, created_at, updated_at, sync_status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending_create')`,
-        [id, data.debt_id, data.amount, data.date, data.note, now, now],
-    );
+    await runInTransaction(db, async () => {
+        await db.runAsync(
+            `INSERT INTO debt_payments (id, debt_id, amount, date, note, created_at, updated_at, sync_status)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 'pending_create')`,
+            [id, data.debt_id, data.amount, data.date, data.note, now, now],
+        );
 
-    // Update remaining_amount pada debt
-    await db.runAsync(
-        `UPDATE debts SET remaining_amount = remaining_amount - ?, updated_at = ?, sync_status = 'pending_update' WHERE id = ?`,
-        [data.amount, now, data.debt_id],
-    );
+        // Update remaining_amount (clamp >= 0) dan pertahankan pending_create bila belum tersinkron
+        await db.runAsync(
+            `UPDATE debts
+             SET remaining_amount = MAX(0, remaining_amount - ?),
+                 updated_at = ?,
+                 sync_status = CASE WHEN sync_status = 'pending_create' THEN 'pending_create' ELSE 'pending_update' END
+             WHERE id = ?`,
+            [data.amount, now, data.debt_id],
+        );
 
-    // Auto-mark as paid if remaining_amount reaches 0
-    await db.runAsync(
-        `UPDATE debts SET status = 'paid', updated_at = ? WHERE id = ? AND remaining_amount <= 0 AND status = 'active'`,
-        [now, data.debt_id],
-    );
+        // Auto-mark as paid if remaining_amount reaches 0
+        await db.runAsync(
+            `UPDATE debts
+             SET status = 'paid',
+                 updated_at = ?,
+                 sync_status = CASE WHEN sync_status = 'pending_create' THEN 'pending_create' ELSE 'pending_update' END
+             WHERE id = ? AND remaining_amount <= 0 AND status = 'active'`,
+            [now, data.debt_id],
+        );
+    });
 
     return { ...data, id, created_at: now, updated_at: now };
 }
 
 /**
- * Delete payment dan restore remaining_amount
+ * Delete payment dan restore remaining_amount (atomik dalam transaksi, clamp >= 0)
  */
 export async function deleteDebtPayment(paymentId: string, debtId: string, amount: number): Promise<void> {
     const db = await getInitializedDatabase();
     const now = Date.now();
 
-    await db.runAsync(
-        "UPDATE debt_payments SET sync_status = 'pending_delete', updated_at = ? WHERE id = ?",
-        [now, paymentId],
-    );
+    await runInTransaction(db, async () => {
+        const existingPayment = await db.getFirstAsync<{ sync_status: string }>(
+            'SELECT sync_status FROM debt_payments WHERE id = ?',
+            [paymentId],
+        );
 
-    // Restore remaining_amount
-    await db.runAsync(
-        `UPDATE debts SET remaining_amount = remaining_amount + ?, updated_at = ?, sync_status = 'pending_update', status = 'active' WHERE id = ?`,
-        [amount, now, debtId],
-    );
+        if (existingPayment?.sync_status === 'pending_create') {
+            await db.runAsync('DELETE FROM debt_payments WHERE id = ?', [paymentId]);
+        } else {
+            await db.runAsync(
+                "UPDATE debt_payments SET sync_status = 'pending_delete', updated_at = ? WHERE id = ?",
+                [now, paymentId],
+            );
+        }
+
+        // Restore remaining_amount (clamp >= 0) dan pertahankan pending_create bila belum tersinkron
+        await db.runAsync(
+            `UPDATE debts
+             SET remaining_amount = MAX(0, remaining_amount + ?),
+                 updated_at = ?,
+                 sync_status = CASE WHEN sync_status = 'pending_create' THEN 'pending_create' ELSE 'pending_update' END,
+                 status = 'active'
+             WHERE id = ?`,
+            [amount, now, debtId],
+        );
+    });
 }
 
 /**
@@ -193,7 +238,8 @@ export async function deleteDebtPayment(paymentId: string, debtId: string, amoun
  */
 export async function fetchDebtSummary(profileId?: string): Promise<DebtSummary> {
     const db = await getInitializedDatabase();
-    let query = "SELECT type, status, COALESCE(SUM(remaining_amount), 0) as total FROM debts WHERE sync_status != 'pending_delete'";
+    let query =
+        "SELECT type, status, COUNT(*) as count, COALESCE(SUM(remaining_amount), 0) as total FROM debts WHERE sync_status != 'pending_delete'";
     const params: (string | number)[] = [];
 
     if (profileId) {
@@ -202,7 +248,12 @@ export async function fetchDebtSummary(profileId?: string): Promise<DebtSummary>
     }
 
     query += ' GROUP BY type, status';
-    const rows = await db.getAllAsync<{ type: DebtType; status: DebtStatus; total: number }>(query, params);
+    const rows = await db.getAllAsync<{
+        type: DebtType;
+        status: DebtStatus;
+        count: number;
+        total: number;
+    }>(query, params);
 
     let totalDebt = 0;
     let totalReceivable = 0;
@@ -211,11 +262,16 @@ export async function fetchDebtSummary(profileId?: string): Promise<DebtSummary>
 
     const now = Date.now();
     for (const r of rows) {
-        if (r.type === 'debt') totalDebt += r.total;
-        else totalReceivable += r.total;
+        const rowCount = Number(r.count ?? 0);
+        const rowTotal = Number(r.total ?? 0);
 
-        if (r.status === 'active') activeCount++;
-        if (r.status === 'paid') paidCount++;
+        if (r.status === 'active') {
+            activeCount += rowCount;
+            if (r.type === 'debt') totalDebt += rowTotal;
+            else if (r.type === 'receivable') totalReceivable += rowTotal;
+        } else if (r.status === 'paid') {
+            paidCount += rowCount;
+        }
     }
 
     // Count overdue

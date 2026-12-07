@@ -56,18 +56,21 @@ const MONTHS: Record<string, number> = {
     des: 12, desember: 12, dec: 12, december: 12,
 };
 
-const AMOUNT_KEYWORDS: Array<{ pattern: RegExp; score: number }> = [
+const AMOUNT_KEYWORDS: Array<{ pattern: RegExp; score: number; exclude?: RegExp }> = [
     { pattern: /\bgrand\s*total\b/i, score: 0.98 },
     { pattern: /\btotal\s*(bayar|belanja|harga|akhir)\b/i, score: 0.96 },
-    { pattern: /\b(total)\b/i, score: 0.94 },
+    { pattern: /\bharga\s*jual\b/i, score: 0.95 },
+    { pattern: /\b(total)\b/i, score: 0.94, exclude: /\bsub\s*total\b/i },
     { pattern: /\bjumlah\b/i, score: 0.9 },
     { pattern: /\bbayar\b/i, score: 0.86 },
-    { pattern: /\btunai\b|\bcash\b/i, score: 0.82 },
-    { pattern: /\bsub\s*total\b|\bsubtotal\b/i, score: 0.7 },
+    { pattern: /\bsub\s*total\b|\bsubtotal\b/i, score: 0.78 },
+    { pattern: /\btunai\b|\bcash\b/i, score: 0.72 },
 ];
 
+const IGNORED_TOTAL_LINE = /\b(total\s*(?:diskon|hemat|potongan|item|qty)|kembalian|kembali)\b/i;
 const NON_AMOUNT_LINE = /\b(npwp|nik|telp|telpon|telepon|phone|hp|whatsapp|wa|no\.?\s*(rek|ref|struk|transaksi)|kode|barcode|member|poin|voucher)\b/i;
 const DATE_LIKE = /\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b/;
+const DATE_OR_TIME_STRIP = /\b\d{1,2}\s*[/.-]\s*\d{1,2}\s*[/.-]\s*\d{2,4}\b|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}\s+(?:jan(?:uari|uary)?|feb(?:ruari|ruary)?|mar(?:et|ch)?|apr(?:il)?|mei|may|jun(?:i|e)?|jul(?:i|y)?|agu(?:stus)?|agt|ags|aug(?:ust)?|sep(?:t|tember)?|okt(?:ober)?|oct(?:ober)?|nov(?:ember)?|des(?:ember)?|dec(?:ember)?)\.?\s+\d{2,4}\b|\b\d{1,2}:\d{2}(?::\d{2})?\b/gi;
 
 const MERCHANT_NOISE = /^(struk|nota|invoice|receipt|kasir|cashier|tanggal|date|tgl|jam|time|telp|telpon|telepon|phone|npwp|jl\.?|jalan|alamat|address|www\.|https?:|instagram|ig\s*:|fb\s*:|email|terima\s*kasih|selamat\s*(datang|belanja)|kembali|member|voucher|diskon|discount|total|subtotal|bayar|tunai|cash|ppn|pajak|tax|barcode|no\.?\s*(struk|nota|ref|transaksi)|kode|id\s*:)/i;
 
@@ -88,15 +91,33 @@ function toHalfWidthDigits(value: string): string {
     return value.replace(/[０-９]/g, (char) => String(char.charCodeAt(0) - 0xff10));
 }
 
+function parseSingleSeparatorGroups(groups: string[]): string {
+    if (groups.length > 2) {
+        const lastGroup = groups[groups.length - 1];
+        const middleGroups = groups.slice(1, -1);
+        // OCR kadang membaca koma desimal sebagai titik: "1.000.00" → 1000.00 (bukan 100000).
+        if (
+            lastGroup.length >= 1
+            && lastGroup.length <= 2
+            && middleGroups.every((group) => group.length === 3)
+        ) {
+            return `${groups.slice(0, -1).join("")}.${lastGroup}`;
+        }
+        return groups.join("");
+    }
+    return groups[1].length === 3 ? groups.join("") : groups.join(".");
+}
+
 /**
  * Ubah token angka gaya struk Indonesia menjadi integer.
  * Mendukung: `Rp 125.000`, `Rp125.000`, `125,000`, `125000`, `IDR 125.000`,
- * `1.234.567,00`, dan `12,50`.
+ * `1.234.567,00`, `1.000.00`, dan `12,50`.
  */
 export function parseReceiptNumber(token: string): number | null {
     const normalized = toHalfWidthDigits(token)
         .replace(/rp\.?|idr/gi, "")
         .replace(/[^\d.,]/g, "")
+        .replace(/^[.,]+|[.,]+$/g, "")
         .trim();
 
     if (!/\d/.test(normalized)) return null;
@@ -116,13 +137,9 @@ export function parseReceiptNumber(token: string): number | null {
             cleaned = cleaned.replace(/,/g, "");
         }
     } else if (hasDot) {
-        const groups = cleaned.split(".");
-        const isThousands = groups.length > 2 || groups.slice(1).every((group) => group.length === 3);
-        cleaned = isThousands ? groups.join("") : groups.join(".");
+        cleaned = parseSingleSeparatorGroups(cleaned.split("."));
     } else if (hasComma) {
-        const groups = cleaned.split(",");
-        const isThousands = groups.length > 2 || groups.slice(1).every((group) => group.length === 3);
-        cleaned = isThousands ? groups.join("") : groups.join(".");
+        cleaned = parseSingleSeparatorGroups(cleaned.split(","));
     }
 
     const value = Number.parseFloat(cleaned);
@@ -146,13 +163,15 @@ export function parseAmount(rawText: string): ParsedAmount {
     if (!text) return { value: null, confidence: 0, candidates: [] };
     const lines = text.split("\n");
 
-    for (const { pattern, score } of AMOUNT_KEYWORDS) {
+    for (const { pattern, score, exclude } of AMOUNT_KEYWORDS) {
         for (let index = 0; index < lines.length; index++) {
             const line = lines[index];
+            if (IGNORED_TOTAL_LINE.test(line)) continue;
             if (!pattern.test(line)) continue;
-            if (NON_AMOUNT_LINE.test(line) && !/\b(total|jumlah|bayar)\b/i.test(line)) continue;
+            if (exclude && exclude.test(line)) continue;
+            if (NON_AMOUNT_LINE.test(line) && !/\b(total|jumlah|bayar|harga\s*jual)\b/i.test(line)) continue;
 
-            const sameLine = collectAmounts(line);
+            const sameLine = collectAmounts(line, { allowBareYearAmount: true });
             if (sameLine.length > 0) {
                 // Baris total kadang memuat harga sebelum diskon dan total akhir.
                 // Angka terbesar pada baris total adalah kandidat terkuat.
@@ -170,8 +189,9 @@ export function parseAmount(rawText: string): ParsedAmount {
             // Nominal mungkin terbungkus ke baris berikutnya.
             for (let offset = 1; offset <= 2 && index + offset < lines.length; offset++) {
                 const nextLine = lines[index + offset];
+                if (IGNORED_TOTAL_LINE.test(nextLine)) break;
                 if (AMOUNT_KEYWORDS.some(({ pattern: nextPattern }) => nextPattern.test(nextLine))) break;
-                const nextAmounts = collectAmounts(nextLine);
+                const nextAmounts = collectAmounts(nextLine, { allowBareYearAmount: true });
                 if (nextAmounts.length > 0) {
                     return {
                         value: Math.max(...nextAmounts),
@@ -188,7 +208,7 @@ export function parseAmount(rawText: string): ParsedAmount {
     // tidak ada penanda semantik.
     const fallback: number[] = [];
     for (const line of lines) {
-        if (NON_AMOUNT_LINE.test(line)) continue;
+        if (NON_AMOUNT_LINE.test(line) || IGNORED_TOTAL_LINE.test(line)) continue;
         if (DATE_LIKE.test(line) && collectAmounts(line).length === 1) continue;
         fallback.push(...collectAmounts(line).filter(isPlausibleAmount));
     }
@@ -234,7 +254,7 @@ function collectAmountCandidates(lines: string[], totalLine: string, sameLine: n
     const alternates: number[] = [];
     for (const line of lines) {
         if (line === totalLine) continue;
-        if (NON_AMOUNT_LINE.test(line)) continue;
+        if (NON_AMOUNT_LINE.test(line) || IGNORED_TOTAL_LINE.test(line)) continue;
         if (DATE_LIKE.test(line) && collectAmounts(line).length === 1) continue;
         if (AMOUNT_KEYWORDS.some(({ pattern }) => pattern.test(line))) continue;
         alternates.push(...collectAmounts(line).filter(isPlausibleAmount));
@@ -242,16 +262,34 @@ function collectAmountCandidates(lines: string[], totalLine: string, sameLine: n
     return rankCandidates([...sameLine, ...alternates]);
 }
 
-function collectAmounts(line: string): number[] {
-    const matches = line.match(/(?:rp\.?\s*|idr\s*)?\d[\d.,]*/gi) ?? [];
+function collectAmounts(
+    line: string,
+    options: { allowBareYearAmount?: boolean } = {},
+): number[] {
+    // Buang token tanggal/jam terlebih dulu supaya tahun atau jam bertitik
+    // (mis. 25/10/2026 atau 12.04.26) tidak terbaca sebagai nominal.
+    const sanitized = line.replace(DATE_OR_TIME_STRIP, " ");
+    const matches = sanitized.match(/(?:rp\.?\s*|idr\s*)?\d[\d.,]*/gi) ?? [];
     const values: number[] = [];
 
     for (const match of matches) {
         const value = parseReceiptNumber(match);
         if (value === null || !isPlausibleAmount(value)) continue;
 
-        // Jangan anggap tahun (2024–2035) atau angka tanggal sebagai nominal.
-        if (/^\d{4}$/.test(match.replace(/[^\d]/g, "")) && value >= 2000 && value <= 2100) {
+        // Hanya saring angka 4-digit polos (2000–2100) yang tampak seperti tahun
+        // tanpa konteks mata uang/pemisah ribuan/baris TOTAL — sehingga nominal
+        // sah seperti "Rp 2.000" atau "TOTAL 2.000" tetap diterima.
+        const trimmedMatch = match.trim();
+        const hasCurrencyPrefix = /^(?:rp\.?|idr)\s*/i.test(trimmedMatch);
+        const hasSeparator = /[.,]/.test(trimmedMatch);
+        const isBareFourDigitYear =
+            !hasCurrencyPrefix
+            && !hasSeparator
+            && /^\d{4}$/.test(trimmedMatch)
+            && value >= 2000
+            && value <= 2100;
+
+        if (isBareFourDigitYear && !options.allowBareYearAmount) {
             continue;
         }
         values.push(value);
@@ -299,12 +337,36 @@ export function parseDate(rawText: string, now = Date.now()): ParsedDate {
         const hasKeyword = /\b(tanggal|date|tgl)\b/i.test(line);
         const lower = line.toLowerCase();
 
-        // DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY
-        const numeric = line.match(/(\d{1,2})\s*[/.-]\s*(\d{1,2})\s*[/.-]\s*(\d{2,4})/);
-        if (numeric) {
+        // DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY (pemisah harus konsisten; tolak jam bertitik HH.MM.SS seperti 12.04.26).
+        const numericMatches = line.matchAll(/\b(\d{1,2})\s*([/.-])\s*(\d{1,2})\s*\2\s*(\d{2,4})\b/g);
+        for (const numeric of numericMatches) {
             const first = Number(numeric[1]);
-            const second = Number(numeric[2]);
-            const year = Number(numeric[3]);
+            const separator = numeric[2];
+            const second = Number(numeric[3]);
+            const yearStr = numeric[4];
+            const year = Number(yearStr);
+            const matchStart = numeric.index ?? 0;
+            const before = line.slice(Math.max(0, matchStart - 16), matchStart);
+            const after = line.slice(matchStart + numeric[0].length, matchStart + numeric[0].length + 8);
+
+            // Cegah jam bertitik (mis. "12.04.26" = 12:04:26, "Jam 12.04.26", atau diikuti WIB/WITA/WIT)
+            // terbaca sebagai tanggal. Tanggal bertitik yang valid memakai tahun 4 digit (DD.MM.YYYY).
+            const isDottedTimestamp =
+                separator === "."
+                && yearStr.length === 2
+                && first >= 0
+                && first <= 23
+                && second >= 0
+                && second <= 59
+                && year >= 0
+                && year <= 59;
+            const hasAdjacentTimeContext =
+                /\b(?:jam|waktu|time|pukul)\s*[:.]?\s*$/i.test(before)
+                || /^\s*(?:wib|wita|wit)\b/i.test(after);
+            if (isDottedTimestamp || hasAdjacentTimeContext) {
+                continue;
+            }
+
             const dayFirst = first > 12 || second <= 12;
             const day = dayFirst ? first : second;
             const month = dayFirst ? second : first;

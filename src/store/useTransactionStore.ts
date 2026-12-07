@@ -178,9 +178,17 @@ export const useTransactionStore = create<TransactionState>((set, get) => ({
             transactions: state.transactions.filter((t) => t.id !== id),
             recentTransactions: state.recentTransactions.filter((t) => t.id !== id),
         }));
+        const profileId = useProfileStore.getState().activeProfileId;
+        const userEmail = useAuthStore.getState().user?.email;
+        const totals = await fetchTransactionsTotals({
+            ...get().filter,
+            profile_id: profileId || undefined,
+            userEmail: userEmail || undefined,
+        });
+        set({ listTotals: totals });
         await get().refreshSummary();
         await get().loadStreak();
-        // Refresh saldo wallet
+        // Refresh saldo wallet (lokal SQLite)
         await useWalletStore.getState().loadWallets();
         syncDatabase().catch(console.error);
     },

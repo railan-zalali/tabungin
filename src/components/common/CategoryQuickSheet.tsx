@@ -4,13 +4,15 @@
 // Sheet ini digambarkan dari chip: daftar kategori sesuai arah transaksi
 // (expense/income). Pilihan berupa NAMA kategori (string) — command bar
 // memakai nama, bukan id (parser memetakan keyword → nama kategori).
-import React from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, type CategoryItem } from '../../constants/categories';
 import { BorderRadius, Spacing } from '../../constants/theme';
 import { FontFamily, FontSize } from '../../constants/typography';
+import type { TransactionCategory } from '../../database/categoryQueries';
+import { useCategoryStore } from '../../store/useCategoryStore';
 import { useTheme } from '../../store/useThemeStore';
+import { resolveCategoriesForType, type ResolvedCategory } from '../../utils/categoryResolver';
 import { Reveal } from './Reveal';
 
 type TransactionDirection = 'income' | 'expense';
@@ -18,22 +20,39 @@ type TransactionDirection = 'income' | 'expense';
 interface CategoryQuickSheetProps {
     visible: boolean;
     type: TransactionDirection;
-    /** Kategori aktif saat ini (nama). */
+    /** Kategori aktif saat ini (nama atau ID). */
     selected: string | null;
     onSelect: (name: string) => void;
     onClose: () => void;
 }
 
-/** Daftar kategori tetap milik parser/ledger (bukan kategori user custom). */
-export function categoriesForType(type: TransactionDirection): CategoryItem[] {
-    return type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+/** Daftar kategori sesuai tipe transaksi (default + kategori kustom pengguna). */
+export function categoriesForType(
+    type: TransactionDirection,
+    storedCategories: TransactionCategory[] = [],
+): ResolvedCategory[] {
+    return resolveCategoriesForType(type, storedCategories);
 }
 
 export function CategoryQuickSheet({ visible, type, selected, onSelect, onClose }: CategoryQuickSheetProps) {
     const { colors } = useTheme();
-    const styles = React.useMemo(() => getStyles(colors), [colors]);
+    const styles = useMemo(() => getStyles(colors), [colors]);
+    const categoryStore = useCategoryStore();
+    const storedCategories = Array.isArray(categoryStore?.categories) ? categoryStore.categories : [];
+    const loadCategories = categoryStore?.loadCategories;
+
+    useEffect(() => {
+        if (visible && storedCategories.length === 0 && typeof loadCategories === 'function') {
+            loadCategories().catch(() => undefined);
+        }
+    }, [visible, storedCategories.length, loadCategories]);
+
+    const categories = useMemo(
+        () => categoriesForType(type, storedCategories),
+        [type, storedCategories],
+    );
+
     if (!visible) return null;
-    const categories = categoriesForType(type);
 
     return (
         <Modal transparent animationType="none" onRequestClose={onClose} visible>
@@ -56,7 +75,7 @@ export function CategoryQuickSheet({ visible, type, selected, onSelect, onClose 
                             columnWrapperStyle={styles.column}
                             contentContainerStyle={styles.listContent}
                             renderItem={({ item }) => {
-                                const active = item.name === selected;
+                                const active = item.name === selected || item.id === selected;
                                 return (
                                     <Pressable
                                         onPress={() => onSelect(item.name)}

@@ -2,6 +2,7 @@
 import * as SQLite from 'expo-sqlite';
 import 'react-native-get-random-values';
 import { v4 as uuidv4 } from 'uuid';
+import { runInTransaction } from './transaction';
 
 let db: SQLite.SQLiteDatabase | null = null;
 let dbInitPromise: Promise<void> | null = null;
@@ -15,7 +16,58 @@ export async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
 
 // ─── VERSI SCHEMA SAAT INI ─────────────────────────────────────────
 // Naikkan angka ini setiap kali ada perubahan schema database
-const CURRENT_DB_VERSION = 15;
+export const DATABASE_VERSION = 16;
+const CURRENT_DB_VERSION = DATABASE_VERSION;
+
+// Normalisasi nama kategori legacy Indonesia/alias ke ID kanonis ALL_CATEGORIES
+// (src/constants/categories.ts). Dipakai oleh migrasi v16.
+function buildCategoryNormalizationSql(
+    table: 'transactions' | 'budgets' | 'recurring_transactions',
+): string {
+    const hasTypeColumn = table !== 'budgets';
+    const otherClause = hasTypeColumn
+        ? `WHEN 'lainnya' THEN CASE WHEN type = 'income' THEN 'other_income' ELSE 'other_expense' END
+        WHEN 'other' THEN CASE WHEN type = 'income' THEN 'other_income' ELSE 'other_expense' END`
+        : `WHEN 'lainnya' THEN 'other_expense'
+        WHEN 'other' THEN 'other_expense'`;
+
+    // budgets punya UNIQUE(category, month, year); OR IGNORE mencegah konflik bila
+    // kategori kanonis sudah ada pada bulan/tahun yang sama.
+    const updateVerb = table === 'budgets' ? 'UPDATE OR IGNORE' : 'UPDATE';
+
+    return `${updateVerb} ${table}
+    SET category = CASE lower(trim(category))
+        WHEN 'makan & minum' THEN 'food'
+        WHEN 'makan dan minum' THEN 'food'
+        WHEN 'makan' THEN 'food'
+        WHEN 'makanan' THEN 'food'
+        WHEN 'transport' THEN 'transport'
+        WHEN 'transportasi' THEN 'transport'
+        WHEN 'belanja' THEN 'shopping'
+        WHEN 'hiburan' THEN 'entertainment'
+        WHEN 'kesehatan' THEN 'health'
+        WHEN 'pendidikan' THEN 'education'
+        WHEN 'tagihan' THEN 'bills'
+        WHEN 'pengeluaran' THEN 'other_expense'
+        WHEN 'gaji' THEN 'salary'
+        WHEN 'freelance' THEN 'freelance'
+        WHEN 'bisnis' THEN 'business'
+        WHEN 'investasi' THEN 'investment'
+        WHEN 'hadiah' THEN 'gift'
+        WHEN 'bonus' THEN 'gift'
+        WHEN 'thr' THEN 'gift'
+        WHEN 'pemasukan' THEN 'other_income'
+        ${otherClause}
+        ELSE category
+    END
+    WHERE lower(trim(category)) IN (
+        'makan & minum', 'makan dan minum', 'makan', 'makanan',
+        'transport', 'transportasi', 'belanja', 'hiburan',
+        'kesehatan', 'pendidikan', 'tagihan', 'pengeluaran',
+        'gaji', 'freelance', 'bisnis', 'investasi',
+        'hadiah', 'bonus', 'thr', 'pemasukan', 'lainnya', 'other'
+    );`;
+}
 
 // ─── DAFTAR MIGRASI ───────────────────────────────────────────────
 // Key = nomor versi target, value = SQL yang dijalankan untuk upgrade ke versi itu
@@ -358,6 +410,53 @@ const MIGRATIONS: Record<number, string[]> = {
             CHECK(source IN ('manual','ocr','recurring','import'));`,
         `CREATE INDEX IF NOT EXISTS idx_transactions_source ON transactions (source);`,
     ],
+    16: [
+        // Versi 16 (PRD v4 §7 F1 & §8.1):
+        // 1. Rebuild transactions agar CHECK(type IN ('income', 'expense', 'transfer'))
+        //    mengizinkan transfer antar-dompet serta menambah to_wallet_id & deleted_at.
+        `DROP TABLE IF EXISTS _transactions_v16;`,
+        `CREATE TABLE _transactions_v16 (
+            id TEXT PRIMARY KEY NOT NULL,
+            type TEXT NOT NULL CHECK(type IN ('income', 'expense', 'transfer')),
+            amount REAL NOT NULL,
+            category TEXT NOT NULL,
+            note TEXT,
+            date INTEGER NOT NULL,
+            created_at INTEGER NOT NULL,
+            sync_status TEXT DEFAULT 'pending_create',
+            updated_at INTEGER,
+            wallet_id TEXT,
+            to_wallet_id TEXT,
+            profile_id TEXT,
+            receipt_id TEXT,
+            source TEXT DEFAULT 'manual' CHECK(source IN ('manual','ocr','recurring','import')),
+            deleted_at INTEGER
+        );`,
+        `INSERT INTO _transactions_v16 (id, type, amount, category, note, date, created_at, sync_status, updated_at, wallet_id, profile_id, receipt_id, source)
+         SELECT id, type, amount, category, note, date, created_at, sync_status, updated_at, wallet_id, profile_id, receipt_id, COALESCE(source, 'manual') FROM transactions;`,
+        `DROP TABLE transactions;`,
+        `ALTER TABLE _transactions_v16 RENAME TO transactions;`,
+        `CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions (date DESC);`,
+        `CREATE INDEX IF NOT EXISTS idx_transactions_type ON transactions (type);`,
+        `CREATE INDEX IF NOT EXISTS idx_transactions_sync ON transactions (sync_status);`,
+        `CREATE INDEX IF NOT EXISTS idx_transactions_wallet ON transactions (wallet_id);`,
+        `CREATE INDEX IF NOT EXISTS idx_transactions_to_wallet ON transactions (to_wallet_id);`,
+        `CREATE INDEX IF NOT EXISTS idx_transactions_source ON transactions (source);`,
+        // 2. Kolom actor_name untuk kontributor shared saving goal (F4)
+        `ALTER TABLE saving_logs ADD COLUMN actor_name TEXT;`,
+        // 3. Kolom tombstone deleted_at pada tabel tersinkronisasi
+        `ALTER TABLE wallets ADD COLUMN deleted_at INTEGER;`,
+        `ALTER TABLE budgets ADD COLUMN deleted_at INTEGER;`,
+        `ALTER TABLE saving_goals ADD COLUMN deleted_at INTEGER;`,
+        `ALTER TABLE saving_logs ADD COLUMN deleted_at INTEGER;`,
+        `ALTER TABLE debts ADD COLUMN deleted_at INTEGER;`,
+        `ALTER TABLE debt_payments ADD COLUMN deleted_at INTEGER;`,
+        `ALTER TABLE receipts ADD COLUMN deleted_at INTEGER;`,
+        // 4. Normalisasi nilai kategori legacy ke ID kanonis ALL_CATEGORIES
+        buildCategoryNormalizationSql('transactions'),
+        buildCategoryNormalizationSql('budgets'),
+        buildCategoryNormalizationSql('recurring_transactions'),
+    ],
 };
 
 const SCHEMA_GUARDS: string[] = [
@@ -371,7 +470,8 @@ const SCHEMA_GUARDS: string[] = [
         created_at INTEGER NOT NULL,
         updated_at INTEGER,
         sync_status TEXT DEFAULT 'pending_create',
-        profile_id TEXT
+        profile_id TEXT,
+        deleted_at INTEGER
     );`,
     `CREATE INDEX IF NOT EXISTS idx_wallets_profile ON wallets (profile_id);`,
     `CREATE TABLE IF NOT EXISTS profiles (
@@ -496,7 +596,8 @@ const SCHEMA_GUARDS: string[] = [
         profile_id TEXT,
         created_at INTEGER NOT NULL,
         updated_at INTEGER,
-        sync_status TEXT DEFAULT 'pending_create'
+        sync_status TEXT DEFAULT 'pending_create',
+        deleted_at INTEGER
     );`,
     `CREATE INDEX IF NOT EXISTS idx_debts_user ON debts (user_id);`,
     `CREATE INDEX IF NOT EXISTS idx_debts_profile ON debts (profile_id);`,
@@ -510,6 +611,7 @@ const SCHEMA_GUARDS: string[] = [
         created_at INTEGER NOT NULL,
         updated_at INTEGER,
         sync_status TEXT DEFAULT 'pending_create',
+        deleted_at INTEGER,
         FOREIGN KEY (debt_id) REFERENCES debts(id) ON DELETE CASCADE
     );`,
     `CREATE INDEX IF NOT EXISTS idx_debt_payments_debt ON debt_payments (debt_id);`,
@@ -530,11 +632,13 @@ const SCHEMA_GUARDS: string[] = [
         updated_at INTEGER NOT NULL,
         sync_status TEXT DEFAULT 'pending_create',
         profile_id TEXT,
+        deleted_at INTEGER,
         FOREIGN KEY (transaction_id) REFERENCES transactions(id) ON DELETE SET NULL
     );`,
     `CREATE INDEX IF NOT EXISTS idx_receipts_transaction ON receipts (transaction_id);`,
     `CREATE INDEX IF NOT EXISTS idx_receipts_profile ON receipts (profile_id);`,
     `CREATE INDEX IF NOT EXISTS idx_receipts_status ON receipts (processing_status);`,
+    `CREATE INDEX IF NOT EXISTS idx_transactions_to_wallet ON transactions (to_wallet_id);`,
     `CREATE INDEX IF NOT EXISTS idx_transactions_source ON transactions (source);`,
 ];
 
@@ -552,29 +656,44 @@ async function runMigrations(database: SQLite.SQLiteDatabase): Promise<void> {
 
     console.log(`[DB Migration] Upgrade dari v${currentVersion} ke v${CURRENT_DB_VERSION}`);
 
-    // Jalankan migrasi satu per satu dari versi berikutnya hingga target
-    for (let v = currentVersion + 1; v <= CURRENT_DB_VERSION; v++) {
-        const steps = MIGRATIONS[v];
-        if (!steps) continue;
+    // Jalankan migrasi satu per satu dari versi berikutnya hingga target.
+    // Matikan sementara foreign_keys di luar transaksi (prosedur resmi SQLite)
+    // agar rebuild tabel seperti v16 transactions aman dari FK receipts.
+    await database.execAsync('PRAGMA foreign_keys = OFF;');
+    try {
+        for (let v = currentVersion + 1; v <= CURRENT_DB_VERSION; v++) {
+            const steps = MIGRATIONS[v];
+            if (!steps) continue;
 
-        console.log(`[DB Migration] Menjalankan migrasi v${v}...`);
-        await database.withTransactionAsync(async () => {
-            for (const sql of steps) {
-                await database.runAsync(sql);
-            }
-        });
-        console.log(`[DB Migration] Migrasi v${v} selesai.`);
+            console.log(`[DB Migration] Menjalankan migrasi v${v}...`);
+            await runInTransaction(database, async () => {
+                for (const sql of steps) {
+                    const addColMatch = sql.trim().match(/^ALTER TABLE (\w+) ADD COLUMN (\w+)\b/i);
+                    if (addColMatch) {
+                        const [, tableName, colName] = addColMatch;
+                        const cols = await database.getAllAsync<{ name: string }>(`PRAGMA table_info(${tableName})`);
+                        if (cols.some((col) => col.name === colName)) {
+                            continue;
+                        }
+                    }
+                    await database.runAsync(sql);
+                }
+            });
+            // Perbarui versi segera setelah setiap langkah migrasi berhasil
+            await database.execAsync(`PRAGMA user_version = ${v};`);
+            console.log(`[DB Migration] Migrasi v${v} selesai.`);
+        }
+    } finally {
+        await database.execAsync('PRAGMA foreign_keys = ON;');
     }
 
-    // Perbarui versi database
-    await database.execAsync(`PRAGMA user_version = ${CURRENT_DB_VERSION};`);
     console.log(`[DB Migration] Database sekarang di versi ${CURRENT_DB_VERSION}`);
 }
 
 async function runSchemaGuards(database: SQLite.SQLiteDatabase): Promise<void> {
-    await database.withTransactionAsync(async () => {
+    await runInTransaction(database, async () => {
         // Pastikan tabel-tabel baru ada dan memiliki struktur yang benar
-        const newTableDefs: Record<string, { sql: string, requiredColumns: string[] }> = {
+        const newTableDefs: Record<string, { sql: string; requiredColumns: Record<string, string> }> = {
             notifications: {
                 sql: `CREATE TABLE IF NOT EXISTS notifications (
                     id TEXT PRIMARY KEY NOT NULL,
@@ -587,7 +706,14 @@ async function runSchemaGuards(database: SQLite.SQLiteDatabase): Promise<void> {
                     created_at INTEGER NOT NULL,
                     sync_status TEXT DEFAULT 'synced'
                 );`,
-                requiredColumns: ['user_id', 'type', 'title', 'body', 'is_read', 'created_at']
+                requiredColumns: {
+                    user_id: 'TEXT',
+                    type: 'TEXT',
+                    title: 'TEXT',
+                    body: 'TEXT',
+                    is_read: 'INTEGER NOT NULL DEFAULT 0',
+                    created_at: 'INTEGER',
+                },
             },
             wallet_goals_shared: {
                 sql: `CREATE TABLE IF NOT EXISTS wallet_goals_shared (
@@ -602,7 +728,15 @@ async function runSchemaGuards(database: SQLite.SQLiteDatabase): Promise<void> {
                     permission_level TEXT DEFAULT 'read_write',
                     sync_status TEXT DEFAULT 'synced'
                 );`,
-                requiredColumns: ['goal_id', 'wallet_id', 'user_email', 'shared_by', 'shared_at', 'updated_at', 'permission_level']
+                requiredColumns: {
+                    goal_id: 'TEXT',
+                    wallet_id: 'TEXT',
+                    user_email: 'TEXT',
+                    shared_by: 'TEXT',
+                    shared_at: 'INTEGER',
+                    updated_at: 'INTEGER',
+                    permission_level: "TEXT DEFAULT 'read_write'",
+                },
             },
             sharing_activity_log: {
                 sql: `CREATE TABLE IF NOT EXISTS sharing_activity_log (
@@ -619,7 +753,16 @@ async function runSchemaGuards(database: SQLite.SQLiteDatabase): Promise<void> {
                     sync_status TEXT DEFAULT 'synced',
                     FOREIGN KEY (goal_id) REFERENCES saving_goals(id) ON DELETE CASCADE
                 );`,
-                requiredColumns: ['goal_id', 'wallet_id', 'user_email', 'action', 'performed_by', 'timestamp', 'created_at', 'updated_at']
+                requiredColumns: {
+                    goal_id: 'TEXT',
+                    wallet_id: 'TEXT',
+                    user_email: 'TEXT',
+                    action: 'TEXT',
+                    performed_by: 'TEXT',
+                    timestamp: 'INTEGER',
+                    created_at: 'INTEGER',
+                    updated_at: 'INTEGER',
+                },
             },
             debts: {
                 sql: `CREATE TABLE IF NOT EXISTS debts (
@@ -638,9 +781,21 @@ async function runSchemaGuards(database: SQLite.SQLiteDatabase): Promise<void> {
                     profile_id TEXT,
                     created_at INTEGER NOT NULL,
                     updated_at INTEGER,
-                    sync_status TEXT DEFAULT 'pending_create'
+                    sync_status TEXT DEFAULT 'pending_create',
+                    deleted_at INTEGER
                 );`,
-                requiredColumns: ['user_id', 'type', 'counterparty', 'amount', 'remaining_amount', 'status', 'profile_id', 'created_at']
+                requiredColumns: {
+                    user_id: 'TEXT',
+                    type: 'TEXT',
+                    counterparty: 'TEXT',
+                    amount: 'REAL',
+                    remaining_amount: 'REAL',
+                    status: "TEXT DEFAULT 'active'",
+                    profile_id: 'TEXT',
+                    created_at: 'INTEGER',
+                    updated_at: 'INTEGER',
+                    deleted_at: 'INTEGER',
+                },
             },
             debt_payments: {
                 sql: `CREATE TABLE IF NOT EXISTS debt_payments (
@@ -652,9 +807,17 @@ async function runSchemaGuards(database: SQLite.SQLiteDatabase): Promise<void> {
                     created_at INTEGER NOT NULL,
                     updated_at INTEGER,
                     sync_status TEXT DEFAULT 'pending_create',
+                    deleted_at INTEGER,
                     FOREIGN KEY (debt_id) REFERENCES debts(id) ON DELETE CASCADE
                 );`,
-                requiredColumns: ['debt_id', 'amount', 'date', 'created_at']
+                requiredColumns: {
+                    debt_id: 'TEXT',
+                    amount: 'REAL',
+                    date: 'INTEGER',
+                    created_at: 'INTEGER',
+                    updated_at: 'INTEGER',
+                    deleted_at: 'INTEGER',
+                },
             },
             recurring_transactions: {
                 sql: `CREATE TABLE IF NOT EXISTS recurring_transactions (
@@ -677,7 +840,16 @@ async function runSchemaGuards(database: SQLite.SQLiteDatabase): Promise<void> {
                     updated_at INTEGER,
                     sync_status TEXT DEFAULT 'synced'
                 );`,
-                requiredColumns: ['user_id', 'category', 'amount', 'type', 'frequency', 'next_occurrence', 'is_active']
+                requiredColumns: {
+                    user_id: 'TEXT',
+                    category: 'TEXT',
+                    amount: 'REAL',
+                    type: 'TEXT',
+                    frequency: 'TEXT',
+                    next_occurrence: 'INTEGER',
+                    is_active: 'INTEGER NOT NULL DEFAULT 1',
+                    updated_at: 'INTEGER',
+                },
             },
             receipts: {
                 sql: `CREATE TABLE IF NOT EXISTS receipts (
@@ -697,23 +869,25 @@ async function runSchemaGuards(database: SQLite.SQLiteDatabase): Promise<void> {
                     updated_at INTEGER NOT NULL,
                     sync_status TEXT DEFAULT 'pending_create',
                     profile_id TEXT,
+                    deleted_at INTEGER,
                     FOREIGN KEY (transaction_id) REFERENCES transactions(id) ON DELETE SET NULL
                 );`,
-                requiredColumns: [
-                    'transaction_id',
-                    'image_uri',
-                    'image_uri_remote',
-                    'raw_text',
-                    'ocr_confidence',
-                    'extracted_amount',
-                    'extracted_date',
-                    'extracted_merchant',
-                    'extracted_category',
-                    'processing_status',
-                    'created_at',
-                    'updated_at',
-                    'profile_id',
-                ],
+                requiredColumns: {
+                    transaction_id: 'TEXT',
+                    image_uri: 'TEXT',
+                    image_uri_remote: 'TEXT',
+                    raw_text: "TEXT NOT NULL DEFAULT ''",
+                    ocr_confidence: 'REAL NOT NULL DEFAULT 0',
+                    extracted_amount: 'REAL',
+                    extracted_date: 'INTEGER',
+                    extracted_merchant: 'TEXT',
+                    extracted_category: 'TEXT',
+                    processing_status: "TEXT NOT NULL DEFAULT 'pending'",
+                    created_at: 'INTEGER',
+                    updated_at: 'INTEGER',
+                    profile_id: 'TEXT',
+                    deleted_at: 'INTEGER',
+                },
             },
             transaction_categories: {
                 sql: `CREATE TABLE IF NOT EXISTS transaction_categories (
@@ -728,8 +902,16 @@ async function runSchemaGuards(database: SQLite.SQLiteDatabase): Promise<void> {
                     updated_at INTEGER,
                     sync_status TEXT DEFAULT 'synced'
                 );`,
-                requiredColumns: ['user_id', 'name', 'type', 'icon', 'color', 'is_default']
-            }
+                requiredColumns: {
+                    user_id: 'TEXT',
+                    name: 'TEXT',
+                    type: 'TEXT',
+                    icon: "TEXT NOT NULL DEFAULT 'tag'",
+                    color: "TEXT NOT NULL DEFAULT '#1DB954'",
+                    is_default: 'INTEGER NOT NULL DEFAULT 0',
+                    updated_at: 'INTEGER',
+                },
+            },
         };
 
         for (const [tableName, def] of Object.entries(newTableDefs)) {
@@ -737,15 +919,15 @@ async function runSchemaGuards(database: SQLite.SQLiteDatabase): Promise<void> {
                 // Buat tabel jika belum ada
                 await database.runAsync(def.sql);
 
-                // Cek dan tambahkan kolom yang hilang
+                // Cek dan tambahkan kolom yang hilang dengan affinity tipe yang tepat
                 const columns = await database.getAllAsync<{name: string}>(`PRAGMA table_info(${tableName})`);
                 const columnNames = columns.map(c => c.name);
 
-                for (const colName of def.requiredColumns) {
+                for (const [colName, colDef] of Object.entries(def.requiredColumns)) {
                     if (!columnNames.includes(colName)) {
-                        console.log(`[DB SchemaGuard] Menambahkan kolom ${colName} ke ${tableName}`);
+                        console.log(`[DB SchemaGuard] Menambahkan kolom ${colName} (${colDef}) ke ${tableName}`);
                         try {
-                            await database.runAsync(`ALTER TABLE ${tableName} ADD COLUMN ${colName} TEXT`);
+                            await database.runAsync(`ALTER TABLE ${tableName} ADD COLUMN ${colName} ${colDef}`);
                         } catch (e) {
                             // Kolom mungkin sudah ada atau ada error lain
                             console.log(`[DB SchemaGuard] Note: ${e}`);
@@ -763,6 +945,47 @@ async function runSchemaGuards(database: SQLite.SQLiteDatabase): Promise<void> {
                 await database.runAsync(sql);
             } catch (e) {
                 console.log(`[DB SchemaGuard] Skip (mungkin sudah ada): ${sql.substring(0, 50)}...`);
+            }
+        }
+
+        // Pastikan kolom v16 tersedia di tabel inti & tersinkronisasi (self-healing)
+        const v16RequiredColumns: Record<string, Record<string, string>> = {
+            transactions: {
+                to_wallet_id: 'TEXT',
+                deleted_at: 'INTEGER',
+            },
+            wallets: {
+                deleted_at: 'INTEGER',
+            },
+            budgets: {
+                deleted_at: 'INTEGER',
+            },
+            saving_goals: {
+                deleted_at: 'INTEGER',
+            },
+            saving_logs: {
+                actor_name: 'TEXT',
+                deleted_at: 'INTEGER',
+            },
+        };
+
+        for (const [tableName, requiredColumns] of Object.entries(v16RequiredColumns)) {
+            try {
+                const columns = await database.getAllAsync<{ name: string }>(`PRAGMA table_info(${tableName})`);
+                if (columns.length === 0) continue;
+                const columnNames = columns.map((c) => c.name);
+                for (const [colName, colDef] of Object.entries(requiredColumns)) {
+                    if (!columnNames.includes(colName)) {
+                        console.log(`[DB SchemaGuard] Menambahkan kolom ${colName} (${colDef}) ke ${tableName}`);
+                        try {
+                            await database.runAsync(`ALTER TABLE ${tableName} ADD COLUMN ${colName} ${colDef}`);
+                        } catch (e) {
+                            console.log(`[DB SchemaGuard] Note: ${e}`);
+                        }
+                    }
+                }
+            } catch (e) {
+                console.error(`[DB SchemaGuard] Gagal memeriksa kolom v16 pada ${tableName}:`, e);
             }
         }
     });
@@ -875,7 +1098,7 @@ export async function initDatabase(): Promise<void> {
                 
                 console.log('[DB Init] Membuat Default Wallet & Migrasi Data Lama...');
                 
-                await database.withTransactionAsync(async () => {
+                await runInTransaction(database, async () => {
                     // Buat Dompet Utama
                     await database.runAsync(
                         `INSERT INTO wallets (id, name, type, color, is_default, created_at, updated_at, sync_status)
@@ -883,17 +1106,17 @@ export async function initDatabase(): Promise<void> {
                         [defaultWalletId, 'Dompet Utama', 'cash', '#1DB954', 1, now, now, 'pending_create']
                     );
                     
-                    // Assign semua data lama ke dompet ini
+                    // Assign semua data lama ke dompet ini tanpa menimpa pending_create
                     await database.runAsync(
-                        `UPDATE transactions SET wallet_id = ?, sync_status = 'pending_update', updated_at = ? WHERE wallet_id IS NULL`,
+                        `UPDATE transactions SET wallet_id = ?, sync_status = CASE WHEN sync_status = 'pending_create' THEN 'pending_create' ELSE 'pending_update' END, updated_at = ? WHERE wallet_id IS NULL`,
                         [defaultWalletId, now]
                     );
                     await database.runAsync(
-                        `UPDATE saving_goals SET wallet_id = ?, sync_status = 'pending_update', updated_at = ? WHERE wallet_id IS NULL`,
+                        `UPDATE saving_goals SET wallet_id = ?, sync_status = CASE WHEN sync_status = 'pending_create' THEN 'pending_create' ELSE 'pending_update' END, updated_at = ? WHERE wallet_id IS NULL`,
                         [defaultWalletId, now]
                     );
                     await database.runAsync(
-                        `UPDATE budgets SET wallet_id = ?, sync_status = 'pending_update', updated_at = ? WHERE wallet_id IS NULL`,
+                        `UPDATE budgets SET wallet_id = ?, sync_status = CASE WHEN sync_status = 'pending_create' THEN 'pending_create' ELSE 'pending_update' END, updated_at = ? WHERE wallet_id IS NULL`,
                         [defaultWalletId, now]
                     );
                 });
@@ -907,7 +1130,7 @@ export async function initDatabase(): Promise<void> {
                 
                 console.log('[DB Init] Membuat Default Profile & Migrasi Data Lama...');
                 
-                await database.withTransactionAsync(async () => {
+                await runInTransaction(database, async () => {
                     // Buat Profil Utama
                     await database.runAsync(
                         `INSERT INTO profiles (id, name, icon, color, created_at, updated_at, sync_status)
@@ -915,34 +1138,25 @@ export async function initDatabase(): Promise<void> {
                         [defaultProfileId, 'Pribadi', 'account', '#1DB954', now, now, 'pending_create']
                     );
                     
-                    // Assign semua data lama ke profil ini
+                    // Assign semua data lama ke profil ini tanpa menimpa pending_create
                     await database.runAsync(
-                        `UPDATE wallets SET profile_id = ?, sync_status = 'pending_update', updated_at = ? WHERE profile_id IS NULL`,
+                        `UPDATE wallets SET profile_id = ?, sync_status = CASE WHEN sync_status = 'pending_create' THEN 'pending_create' ELSE 'pending_update' END, updated_at = ? WHERE profile_id IS NULL`,
                         [defaultProfileId, now]
                     );
                     await database.runAsync(
-                        `UPDATE transactions SET profile_id = ?, sync_status = 'pending_update', updated_at = ? WHERE profile_id IS NULL`,
+                        `UPDATE transactions SET profile_id = ?, sync_status = CASE WHEN sync_status = 'pending_create' THEN 'pending_create' ELSE 'pending_update' END, updated_at = ? WHERE profile_id IS NULL`,
                         [defaultProfileId, now]
                     );
                     await database.runAsync(
-                        `UPDATE budgets SET profile_id = ?, sync_status = 'pending_update', updated_at = ? WHERE profile_id IS NULL`,
+                        `UPDATE budgets SET profile_id = ?, sync_status = CASE WHEN sync_status = 'pending_create' THEN 'pending_create' ELSE 'pending_update' END, updated_at = ? WHERE profile_id IS NULL`,
                         [defaultProfileId, now]
                     );
                     await database.runAsync(
-                        `UPDATE saving_goals SET profile_id = ?, sync_status = 'pending_update', updated_at = ? WHERE profile_id IS NULL`,
+                        `UPDATE saving_goals SET profile_id = ?, sync_status = CASE WHEN sync_status = 'pending_create' THEN 'pending_create' ELSE 'pending_update' END, updated_at = ? WHERE profile_id IS NULL`,
                         [defaultProfileId, now]
                     );
                 });
             }
-
-            // Seed data dummy hanya jika belum ada data sama sekali DAN ini adalah mode debug/development
-            // Untuk production, kita disable auto-seeding agar data user bersih
-            // const result = await database.getFirstAsync<{ count: number }>(
-            //    'SELECT COUNT(*) as count FROM transactions'
-            // );
-            // if (result && result.count === 0) {
-            //    await seedDummyData(database);
-            // }
         })().catch((error) => {
             dbInitPromise = null;
             throw error;
@@ -964,13 +1178,16 @@ export async function getInitializedDatabase(): Promise<SQLite.SQLiteDatabase> {
  */
 export async function clearAllData(): Promise<void> {
     const database = await getInitializedDatabase();
-    
-    await database.withTransactionAsync(async () => {
+
+    await runInTransaction(database, async () => {
         await database.runAsync('DELETE FROM notifications');
         await database.runAsync('DELETE FROM recurring_transactions');
         await database.runAsync('DELETE FROM transaction_categories');
         await database.runAsync('DELETE FROM sharing_activity_log');
         await database.runAsync('DELETE FROM wallet_goals_shared');
+        // debt_payments memiliki FK ke debts, hapus child lebih dulu
+        await database.runAsync('DELETE FROM debt_payments');
+        await database.runAsync('DELETE FROM debts');
         // receipts.transaction_id ON DELETE SET NULL, tapi hapus lebih dulu
         // supaya tidak ada baris struk yatim setelah logout.
         await database.runAsync('DELETE FROM receipts');
@@ -985,98 +1202,4 @@ export async function clearAllData(): Promise<void> {
         // DROP IF EXISTS membersihkan instalasi lama tanpa error pada instalasi baru.
         await database.runAsync('DROP TABLE IF EXISTS users');
     });
-}
-
-// ─── SEED DATA DUMMY ─────────────────────────────────────────────
-export async function seedDummyData(database: SQLite.SQLiteDatabase): Promise<void> {
-    const now = Date.now();
-    const today = new Date();
-
-    const daysAgo = (days: number) => {
-        const d = new Date(today);
-        d.setDate(d.getDate() - days);
-        d.setHours(12, 0, 0, 0);
-        return d.getTime();
-    };
-
-    const transactions = [
-        { id: uuidv4(), type: 'income', amount: 8500000, category: 'salary', note: 'Gaji bulan Maret', date: daysAgo(14), created_at: now },
-        { id: uuidv4(), type: 'income', amount: 1200000, category: 'freelance', note: 'Desain logo klien', date: daysAgo(7), created_at: now },
-        { id: uuidv4(), type: 'income', amount: 500000, category: 'gift', note: 'Transfer dari orang tua', date: daysAgo(3), created_at: now },
-        { id: uuidv4(), type: 'income', amount: 750000, category: 'freelance', note: 'Proyek web freelance', date: daysAgo(1), created_at: now },
-        { id: uuidv4(), type: 'income', amount: 300000, category: 'investment', note: 'Dividen reksa dana', date: daysAgo(10), created_at: now },
-        { id: uuidv4(), type: 'expense', amount: 45000, category: 'food', note: 'Makan siang Warteg Bu Sri', date: daysAgo(0), created_at: now },
-        { id: uuidv4(), type: 'expense', amount: 35000, category: 'transport', note: 'Grab ke kantor', date: daysAgo(0), created_at: now },
-        { id: uuidv4(), type: 'expense', amount: 250000, category: 'shopping', note: 'Beli baju Uniqlo', date: daysAgo(1), created_at: now },
-        { id: uuidv4(), type: 'expense', amount: 120000, category: 'entertainment', note: 'Bioskop sama teman', date: daysAgo(2), created_at: now },
-        { id: uuidv4(), type: 'expense', amount: 85000, category: 'food', note: 'Makan malam Pizza Hut', date: daysAgo(2), created_at: now },
-        { id: uuidv4(), type: 'expense', amount: 450000, category: 'bills', note: 'Listrik + Internet', date: daysAgo(5), created_at: now },
-        { id: uuidv4(), type: 'expense', amount: 75000, category: 'health', note: 'Beli vitamin & obat', date: daysAgo(5), created_at: now },
-        { id: uuidv4(), type: 'expense', amount: 200000, category: 'education', note: 'Kursus online JavaScript', date: daysAgo(8), created_at: now },
-        { id: uuidv4(), type: 'expense', amount: 55000, category: 'food', note: 'Kopi di kedai favorit', date: daysAgo(9), created_at: now },
-        { id: uuidv4(), type: 'expense', amount: 180000, category: 'shopping', note: 'Skincare rutin', date: daysAgo(12), created_at: now },
-    ];
-
-    for (const t of transactions) {
-        await database.runAsync(
-            'INSERT INTO transactions (id, type, amount, category, note, date, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            [t.id, t.type, t.amount, t.category, t.note || null, t.date, t.created_at]
-        );
-    }
-
-    const macbookId = uuidv4();
-    const baliId = uuidv4();
-    const ps5Id = uuidv4();
-
-    const goals = [
-        { id: macbookId, name: 'MacBook Air M3', target_amount: 18000000, current_amount: 4500000, emoji: '💻', saving_per_period: 1500000, period_type: 'monthly', color: '#3B82F6', start_date: daysAgo(30), estimated_date: daysAgo(-270), is_completed: 0, reminder_enabled: 1, reminder_time: '08:00' },
-        { id: baliId, name: 'Liburan ke Bali', target_amount: 5000000, current_amount: 2000000, emoji: '🌴', saving_per_period: 500000, period_type: 'monthly', color: '#F5A623', start_date: daysAgo(45), estimated_date: daysAgo(-180), is_completed: 0, reminder_enabled: 1, reminder_time: '09:00' },
-        { id: ps5Id, name: 'PS5', target_amount: 8000000, current_amount: 7800000, emoji: '🎮', saving_per_period: 1000000, period_type: 'monthly', color: '#1DB954', start_date: daysAgo(210), estimated_date: daysAgo(-1), is_completed: 0, reminder_enabled: 0, reminder_time: null },
-    ];
-
-    for (const g of goals) {
-        await database.runAsync(
-            `INSERT INTO saving_goals (id, name, target_amount, current_amount, emoji, saving_per_period, period_type, color, start_date, estimated_date, is_completed, reminder_enabled, reminder_time, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [g.id, g.name, g.target_amount, g.current_amount, g.emoji, g.saving_per_period, g.period_type, g.color, g.start_date, g.estimated_date, g.is_completed, g.reminder_enabled, g.reminder_time || null, now]
-        );
-    }
-
-    const savingLogs = [
-        { id: uuidv4(), goal_id: macbookId, amount: 1500000, note: 'Tabungan bulan Januari', date: daysAgo(60) },
-        { id: uuidv4(), goal_id: macbookId, amount: 1500000, note: 'Tabungan bulan Februari', date: daysAgo(30) },
-        { id: uuidv4(), goal_id: macbookId, amount: 1500000, note: 'Tabungan bulan Maret', date: daysAgo(5) },
-        { id: uuidv4(), goal_id: baliId, amount: 1000000, note: 'Tabungan awal', date: daysAgo(45) },
-        { id: uuidv4(), goal_id: baliId, amount: 500000, note: 'Dari bonus', date: daysAgo(15) },
-        { id: uuidv4(), goal_id: baliId, amount: 500000, note: 'Tabungan rutin', date: daysAgo(3) },
-        { id: uuidv4(), goal_id: ps5Id, amount: 2000000, note: 'Nabung perdana', date: daysAgo(210) },
-        { id: uuidv4(), goal_id: ps5Id, amount: 2000000, note: 'Lanjut nabung', date: daysAgo(150) },
-        { id: uuidv4(), goal_id: ps5Id, amount: 2000000, note: 'Hampir sampai!', date: daysAgo(90) },
-        { id: uuidv4(), goal_id: ps5Id, amount: 1800000, note: 'Tinggal sedikit lagi!', date: daysAgo(30) },
-    ];
-
-    for (const log of savingLogs) {
-        await database.runAsync(
-            'INSERT INTO saving_logs (id, goal_id, amount, note, date, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-            [log.id, log.goal_id, log.amount, log.note || null, log.date, now]
-        );
-    }
-
-    // Seed budget dummy untuk bulan ini
-    const currentMonth = today.getMonth() + 1;
-    const currentYear = today.getFullYear();
-    const budgetDefaults = [
-        { category: 'food', amount: 1500000 },
-        { category: 'transport', amount: 500000 },
-        { category: 'shopping', amount: 800000 },
-        { category: 'entertainment', amount: 400000 },
-        { category: 'bills', amount: 600000 },
-        { category: 'health', amount: 300000 },
-    ];
-    for (const b of budgetDefaults) {
-        await database.runAsync(
-            'INSERT OR IGNORE INTO budgets (id, category, amount, month, year, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-            [uuidv4(), b.category, b.amount, currentMonth, currentYear, now]
-        );
-    }
 }

@@ -47,4 +47,29 @@ describe('Input', () => {
         const { getByLabelText } = render(<Input label="Email" onChangeText={() => {}} />);
         expect(getByLabelText('Email')).toBeTruthy();
     });
+
+    it('toggles secureTextEntry when password visibility icon is pressed', () => {
+        const { getByTestId, getByLabelText } = render(
+            <Input label="Sandi" secureTextEntry onChangeText={() => {}} testID="pwd" />,
+        );
+        expect(getByTestId('pwd').props.secureTextEntry).toBe(true);
+
+        fireEvent.press(getByLabelText('Tampilkan password'));
+        expect(getByTestId('pwd').props.secureTextEntry).toBe(false);
+
+        fireEvent.press(getByLabelText('Sembunyikan password'));
+        expect(getByTestId('pwd').props.secureTextEntry).toBe(true);
+    });
+
+    it('composes caller onFocus and onBlur handlers', () => {
+        const onFocus = jest.fn();
+        const onBlur = jest.fn();
+        const { getByTestId } = render(
+            <Input label="Email" testID="email" onFocus={onFocus} onBlur={onBlur} onChangeText={() => {}} />,
+        );
+        fireEvent(getByTestId('email'), 'focus');
+        fireEvent(getByTestId('email'), 'blur');
+        expect(onFocus).toHaveBeenCalledTimes(1);
+        expect(onBlur).toHaveBeenCalledTimes(1);
+    });
 });

@@ -1,8 +1,17 @@
 import React from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { BorderRadius } from '../../constants/theme';
 import { FontFamily, FontSize } from '../../constants/typography';
 import { useTheme } from '../../store/useThemeStore';
+
+function isMaterialIconName(icon: string): boolean {
+    const glyphMap = MaterialCommunityIcons.glyphMap as Record<string, number> | undefined;
+    if (glyphMap) {
+        return Boolean(glyphMap[icon]);
+    }
+    return /^[a-z0-9-]+$/i.test(icon);
+}
 
 interface SegmentOption<T extends string> {
     id: T;
@@ -42,7 +51,15 @@ export function SegmentedControl<T extends string>({
                     >
                         <View style={styles.segmentInner}>
                             {option.icon ? (
-                                <Text style={[styles.segmentIcon, active && styles.segmentLabelActive]}>{option.icon}</Text>
+                                isMaterialIconName(option.icon) ? (
+                                    <MaterialCommunityIcons
+                                        name={option.icon as any}
+                                        size={16}
+                                        color={active ? colors.textPrimary : colors.textSecondary}
+                                    />
+                                ) : (
+                                    <Text style={[styles.segmentIcon, active && styles.segmentLabelActive]}>{option.icon}</Text>
+                                )
                             ) : null}
                             <Text style={[styles.segmentLabel, active && styles.segmentLabelActive]}>{option.label}</Text>
                             {option.count !== undefined ? (

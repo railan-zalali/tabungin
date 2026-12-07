@@ -40,8 +40,23 @@ export function TransactionItem({ transaction, onDelete, onEdit, onPress }: Tran
     const translateX = useSharedValue(0);
     const categories = useCategoryStore((s) => s.categories);
 
-    const category = resolveCategoryByKey(transaction.category, categories);
     const isIncome = transaction.type === 'income';
+    const isTransfer = transaction.type === 'transfer';
+    const category = isTransfer ? undefined : resolveCategoryByKey(transaction.category, categories);
+    const displayLabel = isTransfer ? 'Transfer' : (category?.name ?? transaction.category);
+    const iconName = isTransfer ? 'swap-horizontal' : (category?.icon ?? 'cash');
+    const accentColor = isTransfer ? colors.info : isIncome ? colors.success : colors.danger;
+    const iconBg = isTransfer ? colors.infoLight : isIncome ? colors.successLight : colors.dangerLight;
+    const amountBg = isTransfer ? colors.infoBg : isIncome ? colors.successBg : colors.dangerBg;
+    const formattedAmount = isTransfer
+        ? formatRupiah(transaction.amount)
+        : `${isIncome ? '+' : '-'} ${formatRupiah(transaction.amount)}`;
+    const rowA11yLabel = isTransfer
+        ? `Transaksi transfer, ${formatRupiah(transaction.amount)}`
+        : `Transaksi ${isIncome ? 'pemasukan' : 'pengeluaran'} ${displayLabel}, ${formatRupiah(transaction.amount)}`;
+    const amountA11yLabel = isTransfer
+        ? `Transfer ${formatRupiah(transaction.amount)}`
+        : `${isIncome ? 'Pemasukan' : 'Pengeluaran'} ${formatRupiah(transaction.amount)}`;
 
     const handleDelete = useCallback(() => {
         Alert.alert(
@@ -108,26 +123,26 @@ export function TransactionItem({ transaction, onDelete, onEdit, onPress }: Tran
                         delayLongPress={400}
                         accessible={true}
                         accessibilityRole="button"
-                        accessibilityLabel={`Transaksi ${isIncome ? 'pemasukan' : 'pengeluaran'} ${category?.name ?? transaction.category}, ${formatRupiah(transaction.amount)}`}
+                        accessibilityLabel={rowA11yLabel}
                         accessibilityHint="Ketuk dua kali untuk melihat detail. Tahan untuk opsi edit dan hapus. Geser kiri untuk hapus"
                     >
                         <View
                             style={[
                                 styles.iconContainer,
-                                { backgroundColor: isIncome ? colors.successLight : colors.dangerLight },
+                                { backgroundColor: iconBg },
                             ]}
                             accessibilityElementsHidden={true}
                         >
                             <MaterialCommunityIcons
-                                name={(category?.icon ?? 'cash') as any}
+                                name={iconName as any}
                                 size={22}
-                                color={isIncome ? colors.success : colors.danger}
+                                color={accentColor}
                             />
                         </View>
 
                         <View style={styles.info}>
                             <Text style={styles.categoryName} allowFontScaling={true} numberOfLines={1}>
-                                {category?.name ?? transaction.category}
+                                {displayLabel}
                             </Text>
                             {transaction.note && (
                                 <Text style={styles.note} allowFontScaling={true} numberOfLines={1}>
@@ -141,8 +156,8 @@ export function TransactionItem({ transaction, onDelete, onEdit, onPress }: Tran
                             style={[
                                 styles.amountContainer,
                                 {
-                                    backgroundColor: isIncome ? colors.successBg : colors.dangerBg,
-                                    borderColor: isIncome ? `${colors.success}1F` : `${colors.danger}1F`,
+                                    backgroundColor: amountBg,
+                                    borderColor: `${accentColor}1F`,
                                 },
                             ]}
                         >
@@ -158,10 +173,10 @@ export function TransactionItem({ transaction, onDelete, onEdit, onPress }: Tran
                                     <MaterialCommunityIcons
                                         name="paperclip"
                                         size={12}
-                                        color={isIncome ? colors.success : colors.danger}
+                                        color={accentColor}
                                     />
                                     <Text
-                                        style={[styles.receiptBadgeText, { color: isIncome ? colors.success : colors.danger }]}
+                                        style={[styles.receiptBadgeText, { color: accentColor }]}
                                         accessibilityLabel="Struk dilampirkan"
                                     >
                                         Struk dilampirkan
@@ -169,11 +184,11 @@ export function TransactionItem({ transaction, onDelete, onEdit, onPress }: Tran
                                 </View>
                             ) : null}
                             <Text
-                                style={[styles.amount, { color: isIncome ? colors.success : colors.danger }]}
+                                style={[styles.amount, { color: accentColor }]}
                                 allowFontScaling={true}
-                                accessibilityLabel={`${isIncome ? 'Pemasukan' : 'Pengeluaran'} ${formatRupiah(transaction.amount)}`}
+                                accessibilityLabel={amountA11yLabel}
                             >
-                                {isIncome ? '+' : '-'} {formatRupiah(transaction.amount)}
+                                {formattedAmount}
                             </Text>
                         </View>
                     </TouchableOpacity>

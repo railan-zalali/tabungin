@@ -87,7 +87,7 @@ export function resetToastForTests(): void {
     current = null;
 }
 
-function getStyles(colors: ThemeColors) {
+function getStyles(colors: ThemeColors, isDark: boolean) {
     return StyleSheet.create({
         wrap: {
             alignSelf: 'center',
@@ -113,7 +113,9 @@ function getStyles(colors: ThemeColors) {
         action: {
             fontFamily: FontFamily.bodyBold,
             fontSize: FontSize.caption,
-            color: colors.successLight,
+            // Bar memakai colors.textPrimary (gelap di light, terang di dark),
+            // jadi tombol aksi memakai warna solid berkontras tinggi di kedua mode.
+            color: isDark ? colors.primaryDark : colors.primary,
         },
     });
 }
@@ -124,8 +126,8 @@ function getStyles(colors: ThemeColors) {
  * (Beranda, di atas command bar).
  */
 export function ToastHost() {
-    const { colors } = useTheme();
-    const styles = React.useMemo(() => getStyles(colors), [colors]);
+    const { colors, isDark } = useTheme();
+    const styles = React.useMemo(() => getStyles(colors, isDark), [colors, isDark]);
     const [toast, setToast] = useState<ToastData | null>(null);
     const toastRef = useRef<ToastData | null>(null);
     // CMD-2: entri/keluar lewat preset motion terpusat (toastIn/toastOut),

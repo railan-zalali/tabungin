@@ -2,7 +2,7 @@ import 'react-native-get-random-values';
 import React, { useEffect, useState } from 'react';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -23,6 +23,23 @@ import { linking } from './src/navigation/LinkingConfiguration';
 import { useTheme } from './src/store/useThemeStore';
 import { useOcrStore } from './src/store/useOcrStore';
 import { AppErrorBoundary } from './src/components/common/AppErrorBoundary';
+import { ToastHost } from './src/components/common/Toast';
+import { Layout } from './src/constants/layout';
+
+function GlobalToastOverlay() {
+    const insets = useSafeAreaInsets();
+    return (
+        <View
+            pointerEvents="box-none"
+            style={[
+                styles.toastOverlay,
+                { bottom: Math.max(insets.bottom, Layout.footerSpacing) + Layout.tabBarHeight + 12 },
+            ]}
+        >
+            <ToastHost />
+        </View>
+    );
+}
 
 export default function App() {
     const { colors, gradients, isDark } = useTheme();
@@ -168,6 +185,7 @@ export default function App() {
                         <RootNavigator />
                     </AppErrorBoundary>
                 </NavigationContainer>
+                <GlobalToastOverlay />
             </SafeAreaProvider>
         </GestureHandlerRootView>
     );
@@ -249,5 +267,13 @@ const styles = StyleSheet.create({
         color: '#FFFFFF',
         fontSize: 14,
         fontWeight: '600',
+    },
+    toastOverlay: {
+        position: 'absolute',
+        left: 16,
+        right: 16,
+        alignItems: 'center',
+        zIndex: 1000,
+        elevation: 24,
     },
 });

@@ -2,6 +2,7 @@ import { HapticPattern } from '../utils/hapticPatterns';
 import React, { useCallback } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Platform } from 'react-native';
 import { createBottomTabNavigator, type BottomTabBarProps } from '@react-navigation/bottom-tabs';
+import { getFocusedRouteNameFromRoute } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Animated, {
     useAnimatedStyle,
@@ -14,6 +15,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { FontFamily, FontSize } from '../constants/typography';
 import { BorderRadius, Spacing } from '../constants/theme';
 import { Layout } from '../constants/layout';
+import { useReducedMotion } from '../motion';
 import type { TabParamList } from '../types/navigation';
 import { useTransactionStore } from '../store/useTransactionStore';
 import { useWalletStore } from '../store/useWalletStore';
@@ -76,6 +78,18 @@ export const TAB_META: Record<
     },
 };
 
+export const ROOT_TAB_SCREENS = new Set(['Dashboard', 'TransactionList', 'TargetHub', 'Report']);
+
+export function shouldShowTabBar(state: Pick<BottomTabBarProps['state'], 'index' | 'routes'>): boolean {
+    const focusedRoute = state.routes[state.index];
+    if (!focusedRoute) return false;
+    const nestedRouteName = getFocusedRouteNameFromRoute(focusedRoute);
+    if (!nestedRouteName) {
+        return focusedRoute.name in TAB_META;
+    }
+    return ROOT_TAB_SCREENS.has(nestedRouteName);
+}
+
 function resolveAccentColor(colors: ReturnType<typeof useTheme>['colors'], accent: (typeof TAB_META)[TabRouteName]['accent']) {
     switch (accent) {
         case 'success':
@@ -100,18 +114,35 @@ function TabBarButton({
     onPress: () => void;
 }) {
     const { colors, motion, hapticEnabled } = useTheme();
+    const reducedMotion = useReducedMotion();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
     const meta = TAB_META[routeName];
     const accentColor = resolveAccentColor(colors, meta.accent);
     const scale = useSharedValue(isFocused ? 1 : 0.96);
-    const lift = useSharedValue(isFocused ? -4 : 0);
+    const lift = useSharedValue(isFocused && !reducedMotion ? -4 : 0);
     const glow = useSharedValue(isFocused ? 1 : 0);
 
     React.useEffect(() => {
+        if (reducedMotion) {
+            scale.value = 1;
+            lift.value = 0;
+            glow.value = withTiming(isFocused ? 1 : 0, { duration: motion.duration.fast });
+            return;
+        }
         scale.value = withSpring(isFocused ? 1 : 0.97, motion.spring.snappy);
         lift.value = withSpring(isFocused ? -5 : 0, motion.spring.lift);
         glow.value = withTiming(isFocused ? 1 : 0, { duration: motion.duration.normal });
-    }, [glow, isFocused, lift, motion.duration.normal, motion.spring.lift, motion.spring.snappy, scale]);
+    }, [
+        glow,
+        isFocused,
+        lift,
+        motion.duration.fast,
+        motion.duration.normal,
+        motion.spring.lift,
+        motion.spring.snappy,
+        reducedMotion,
+        scale,
+    ]);
 
     const animatedStyle = useAnimatedStyle(() => ({
         transform: [{ translateY: lift.value }, { scale: scale.value }],
@@ -175,17 +206,23 @@ function TabBarButton({
  * dengan command bar (PRD §7.1). Tersedia di SEMUA tab, tidak hanya Beranda.
  */
 function QuickAddCenterButton({ onPress }: { onPress: () => void }) {
-    const { colors, hapticEnabled } = useTheme();
+    const { colors, motion, hapticEnabled } = useTheme();
+    const reducedMotion = useReducedMotion();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
     const scale = useSharedValue(1);
 
     const pressIn = useCallback(() => {
-        scale.value = withSpring(0.94, { damping: 14, stiffness: 240 });
-    }, [scale]);
+        if (reducedMotion) return;
+        scale.value = withSpring(0.94, motion.spring.snappy);
+    }, [motion.spring.snappy, reducedMotion, scale]);
 
     const pressOut = useCallback(() => {
-        scale.value = withSpring(1, { damping: 14, stiffness: 240 });
-    }, [scale]);
+        if (reducedMotion) {
+            scale.value = 1;
+            return;
+        }
+        scale.value = withSpring(1, motion.spring.snappy);
+    }, [motion.spring.snappy, reducedMotion, scale]);
 
     // Hanya `transform` yang dianimasikan (PRD §9.5).
     const animatedStyle = useAnimatedStyle(() => ({
@@ -223,18 +260,23 @@ function QuickAddCenterButton({ onPress }: { onPress: () => void }) {
     );
 }
 
-function CustomTabBar({ state, navigation }: BottomTabBarProps) {
+export function CustomTabBar({ state, navigation }: BottomTabBarProps) {
     const insets = useSafeAreaInsets();
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
     const [quickAddOpen, setQuickAddOpen] = React.useState(false);
 
+    if (!shouldShowTabBar(state)) {
+        return null;
+    }
+
+    const activeRouteKey = state.routes[state.index]?.key;
     const routes = state.routes.filter((route) => route.name in TAB_META);
     // [+] diletakkan di tengah (PRD §7.1): 2 tab kiri, sisanya di kanan.
     const splitIndex = Math.ceil(routes.length / 2);
 
-    const renderTab = (route: (typeof routes)[number], index: number) => {
-        const isFocused = state.index === index;
+    const renderTab = (route: (typeof routes)[number]) => {
+        const isFocused = route.key === activeRouteKey;
         const onPress = () => {
             const event = navigation.emit({
                 type: 'tabPress',
@@ -301,8 +343,10 @@ function CustomTabBar({ state, navigation }: BottomTabBarProps) {
 }
 
 export function TabNavigator() {
-    const { initRealtime: initTxRealtime, stopRealtime: stopTxRealtime } = useTransactionStore();
-    const { initRealtime: initWalletRealtime, stopRealtime: stopWalletRealtime } = useWalletStore();
+    const initTxRealtime = useTransactionStore((s) => s.initRealtime);
+    const stopTxRealtime = useTransactionStore((s) => s.stopRealtime);
+    const initWalletRealtime = useWalletStore((s) => s.initRealtime);
+    const stopWalletRealtime = useWalletStore((s) => s.stopRealtime);
 
     React.useEffect(() => {
         initTxRealtime();
@@ -351,7 +395,7 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
             paddingBottom: 6,
             borderRadius: BorderRadius['5xl'],
             borderWidth: 1,
-            borderColor: colors.energeticBorder,
+            borderColor: colors.border,
             shadowColor: colors.shadowColor,
             shadowOffset: { width: 0, height: 14 },
             shadowOpacity: Platform.OS === 'ios' ? 0.14 : 0.22,

@@ -8,6 +8,20 @@ function monthIndex(date: Date): number {
     return date.getFullYear() * 12 + date.getMonth();
 }
 
+/** Jumlah hari dalam bulan kalender dari `date`. */
+function getDaysInMonth(date: Date): number {
+    return new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+}
+
+/**
+ * Sebelum hari ke-7 bulan berjalan, pro-rata (faktor > 4×) terlalu rentan noise
+ * dan pengeluaran awal bulan masih belum mencerminkan pola bulanan.
+ */
+const MIN_DAYS_FOR_PRORATE = 7;
+/** Sampel minimum per kategori untuk z-score khusus kategori. */
+const MIN_CATEGORY_ANOMALY_SAMPLES = 3;
+const Z_SCORE_TIE_EPSILON = 1e-9;
+
 /**
  * Deret pengeluaran per bulan, index terakhir = bulan berjalan.
  * Bulan tanpa transaksi diisi 0 supaya regresi tidak melompati bulan kosong.
@@ -22,6 +36,39 @@ function monthlyExpenseSeries(transactions: Transaction[], months: number, now: 
         const distance = currentMonth - monthIndex(new Date(transaction.date));
         if (distance < 0 || distance >= size) continue;
         series[size - 1 - distance] += transaction.amount;
+    }
+
+    return series;
+}
+
+/**
+ * Normalisasi bulan berjalan yang belum selesai (P1-DAT-01):
+ * - Bila masih terlalu awal (< hari ke-7) dan ada riwayat bulan penuh sebelumnya,
+ *   kecualikan bulan berjalan agar tidak memicu false alert "turun 90%".
+ * - Bila pertengahan bulan (>= hari ke-7 dan < akhir bulan), pro-ratakan bulan
+ *   berjalan ke skala bulan penuh (`amount * daysInMonth / dayOfMonth`).
+ */
+function normalizedMonthlyExpenseSeries(
+    transactions: Transaction[],
+    months: number,
+    now: number,
+): number[] {
+    const series = monthlyExpenseSeries(transactions, months, now);
+    const nowDate = new Date(now);
+    const dayOfMonth = nowDate.getDate();
+    const daysInMonth = getDaysInMonth(nowDate);
+
+    if (series.length >= 2 && dayOfMonth < MIN_DAYS_FOR_PRORATE) {
+        const completedMonths = series.slice(0, -1);
+        if (completedMonths.some((value) => value > 0)) {
+            return completedMonths;
+        }
+        return series;
+    }
+
+    if (dayOfMonth < daysInMonth) {
+        const lastIndex = series.length - 1;
+        series[lastIndex] = (series[lastIndex] * daysInMonth) / dayOfMonth;
     }
 
     return series;
@@ -68,7 +115,7 @@ export function calculateSpendingTrend(
     months = 6,
     now: number = Date.now(),
 ): SpendingTrend {
-    const series = monthlyExpenseSeries(transactions, months, now);
+    const series = normalizedMonthlyExpenseSeries(transactions, months, now);
     if (!series.some((value) => value > 0)) {
         return { slope: 0, percentChange: 0, direction: 'flat' };
     }
@@ -88,10 +135,17 @@ export interface Anomaly {
     zScore: number;
 }
 
+function computeMeanAndStd(items: Transaction[]): { mean: number; std: number } {
+    const mean = items.reduce((sum, item) => sum + item.amount, 0) / items.length;
+    const variance =
+        items.reduce((sum, item) => sum + (item.amount - mean) ** 2, 0) / items.length;
+    return { mean, std: Math.sqrt(variance) };
+}
+
 /**
- * Deteksi transaksi tak lazim memakai z-score pada pengeluaran.
- * Butuh sampel minimum dan sebaran yang tidak seragam, kalau tidak anomali
- * mustahil dibedakan dari data normal.
+ * Deteksi transaksi tak lazim memakai z-score per kategori (bila kategori
+ * memiliki >= 3 data) dengan fallback bersih ke distribusi dasar untuk kategori
+ * jarang, agar biaya rutin besar (sewa/kos) tidak dianggap anomali dibanding kopi.
  */
 export function detectAnomalies(
     transactions: Transaction[],
@@ -101,19 +155,59 @@ export function detectAnomalies(
     const expenses = transactions.filter((transaction) => transaction.type === 'expense');
     if (expenses.length < minSamples) return [];
 
-    const mean = expenses.reduce((sum, item) => sum + item.amount, 0) / expenses.length;
-    const variance =
-        expenses.reduce((sum, item) => sum + (item.amount - mean) ** 2, 0) / expenses.length;
-    const standardDeviation = Math.sqrt(variance);
-    if (standardDeviation <= 0) return [];
+    const byCategory = new Map<string, Transaction[]>();
+    for (const tx of expenses) {
+        const list = byCategory.get(tx.category);
+        if (list) list.push(tx);
+        else byCategory.set(tx.category, [tx]);
+    }
 
-    return expenses
-        .map((transaction) => ({
-            transaction,
-            zScore: (transaction.amount - mean) / standardDeviation,
-        }))
-        .filter((item) => item.zScore >= threshold)
-        .sort((a, b) => b.zScore - a.zScore);
+    const anomalies: Anomaly[] = [];
+    const baselineForFallback: Transaction[] = [];
+    const sparseItems: Transaction[] = [];
+
+    for (const items of byCategory.values()) {
+        if (items.length < MIN_CATEGORY_ANOMALY_SAMPLES) {
+            sparseItems.push(...items);
+            continue;
+        }
+
+        const { mean, std } = computeMeanAndStd(items);
+        if (std <= 0) {
+            baselineForFallback.push(...items);
+            continue;
+        }
+
+        for (const transaction of items) {
+            const zScore = (transaction.amount - mean) / std;
+            if (zScore >= threshold) {
+                anomalies.push({ transaction, zScore });
+            } else {
+                baselineForFallback.push(transaction);
+            }
+        }
+    }
+
+    if (sparseItems.length > 0) {
+        const fallbackPool = [...baselineForFallback, ...sparseItems];
+        if (fallbackPool.length >= minSamples) {
+            const { mean, std } = computeMeanAndStd(fallbackPool);
+            if (std > 0) {
+                for (const transaction of sparseItems) {
+                    const zScore = (transaction.amount - mean) / std;
+                    if (zScore >= threshold) {
+                        anomalies.push({ transaction, zScore });
+                    }
+                }
+            }
+        }
+    }
+
+    return anomalies.sort((a, b) =>
+        Math.abs(b.zScore - a.zScore) > Z_SCORE_TIE_EPSILON
+            ? b.zScore - a.zScore
+            : b.transaction.amount - a.transaction.amount,
+    );
 }
 
 /**
@@ -126,7 +220,7 @@ export function predictNextMonthSpending(
     months = 6,
     now: number = Date.now(),
 ): number {
-    const series = monthlyExpenseSeries(transactions, months, now);
+    const series = normalizedMonthlyExpenseSeries(transactions, months, now);
     if (!series.some((value) => value > 0)) return 0;
 
     const { slope } = linearRegression(series);
@@ -212,10 +306,14 @@ export function compareCategorySpend(
     now: number = Date.now(),
 ): CategoryShift | null {
     const currentDate = new Date(now);
-    const previousDate = new Date(now);
-    previousDate.setMonth(previousDate.getMonth() - 1);
+    const dayOfMonth = currentDate.getDate();
+    if (dayOfMonth < MIN_DAYS_FOR_PRORATE) {
+        return null;
+    }
+
+    const daysInMonth = getDaysInMonth(currentDate);
+    const proRateFactor = daysInMonth / dayOfMonth;
     const currentMonth = monthIndex(currentDate);
-    const previousMonth = monthIndex(previousDate);
 
     const amountsByCategory = new Map<string, { current: number; previous: number }>();
     for (const transaction of transactions) {
@@ -233,7 +331,8 @@ export function compareCategorySpend(
 
     for (const [category, { current, previous }] of amountsByCategory) {
         if (previous < MIN_CATEGORY_BASELINE) continue;
-        const percentChange = Math.round(((current - previous) / previous) * 100);
+        const projectedCurrent = current * proRateFactor;
+        const percentChange = Math.round(((projectedCurrent - previous) / previous) * 100);
         if (Math.abs(percentChange) < MIN_CATEGORY_CHANGE_PERCENT) continue;
         if (!best || Math.abs(percentChange) > Math.abs(best.percentChange)) {
             best = { category, currentAmount: current, previousAmount: previous, percentChange };

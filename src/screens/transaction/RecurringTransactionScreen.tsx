@@ -18,6 +18,7 @@ import Animated from 'react-native-reanimated';
 
 import { FontFamily, FontSize } from '../../constants/typography';
 import { BorderRadius } from '../../constants/theme';
+import { useScreenLayout } from '../../hooks/useScreenLayout';
 import { useTheme } from '../../store/useThemeStore';
 import { useRecurringStore } from '../../store/useRecurringStore';
 import { useCategoryStore } from '../../store/useCategoryStore';
@@ -29,7 +30,7 @@ import {
 import { Reveal } from '../../components/common/Reveal';
 import type { RecurringFrequency } from '../../database/recurringQueries';
 import type { TransactionNavigationProp } from '../../types/navigation';
-import { formatCurrency } from '../../utils/currency';
+import { formatCurrency, parseRupiah } from '../../utils/currency';
 import { formatDateLong } from '../../utils/date';
 import { resolveCategoriesForType } from '../../utils/categoryResolver';
 import { EmptyState } from '../../components/common/EmptyState';
@@ -61,6 +62,7 @@ const INITIAL_FORM: FormState = {
 export function RecurringTransactionScreen() {
     const navigation = useNavigation<TransactionNavigationProp<'RecurringTransaction'>>();
     const { colors } = useTheme();
+    const { contentBottomSpacing } = useScreenLayout();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
     // Setiap animasi masuk punya varian reduced-motion (G2 / MOT-2).
     const reducedMotion = useReducedMotion();
@@ -108,8 +110,8 @@ export function RecurringTransactionScreen() {
             return;
         }
 
-        const amount = parseFloat(form.amount);
-        if (isNaN(amount) || amount <= 0) {
+        const amount = parseRupiah(form.amount);
+        if (amount <= 0) {
             Alert.alert('Error', 'Jumlah tidak valid');
             return;
         }
@@ -212,7 +214,7 @@ export function RecurringTransactionScreen() {
             />
 
             <ScrollView
-                contentContainerStyle={styles.scrollContent}
+                contentContainerStyle={[styles.scrollContent, { paddingBottom: contentBottomSpacing }]}
                 showsVerticalScrollIndicator={false}
                 refreshControl={
                     <RefreshControl
@@ -254,13 +256,13 @@ export function RecurringTransactionScreen() {
                             </View>
                             <View style={styles.heroStatChip}>
                                 <Text style={styles.heroStatValue}>{recurringSummary.incomeCount}</Text>
-                                <Text style={styles.heroStatLabel}>Income</Text>
+                                <Text style={styles.heroStatLabel}>Pemasukan</Text>
                             </View>
                             <View style={styles.heroStatChip}>
                                 <Text style={styles.heroStatValue}>
                                     {recurringSummary.expenseCount}
                                 </Text>
-                                <Text style={styles.heroStatLabel}>Expense</Text>
+                                <Text style={styles.heroStatLabel}>Pengeluaran</Text>
                             </View>
                         </View>
 
@@ -321,8 +323,8 @@ export function RecurringTransactionScreen() {
                                         <MaterialCommunityIcons
                                             name={
                                                 transaction.type === 'income'
-                                                    ? 'arrow-up'
-                                                    : 'arrow-down'
+                                                    ? 'arrow-down-bold'
+                                                    : 'arrow-up-bold'
                                             }
                                             size={20}
                                             color={
@@ -545,7 +547,7 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
             flexDirection: 'row',
             alignItems: 'center',
             gap: 8,
-            backgroundColor: colors.heroPill,
+            backgroundColor: colors.surfaceElevated,
             borderRadius: 18,
             paddingHorizontal: 14,
             paddingVertical: 10,

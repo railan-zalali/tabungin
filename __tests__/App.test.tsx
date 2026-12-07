@@ -5,6 +5,7 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 
 import App from '../App';
 import { initDatabase } from '../src/database/schema';
+import { showToast, resetToastForTests } from '../src/components/common/Toast';
 
 jest.mock('../src/database/schema', () => ({
     initDatabase: jest.fn().mockResolvedValue(undefined),
@@ -15,7 +16,12 @@ const mockInitDatabase = initDatabase as jest.Mock;
 describe('App', () => {
     beforeEach(() => {
         jest.clearAllMocks();
+        resetToastForTests();
         mockInitDatabase.mockResolvedValue(undefined);
+    });
+
+    afterEach(() => {
+        resetToastForTests();
     });
 
     it('renders the splash while the database initializes', async () => {
@@ -38,7 +44,7 @@ describe('App', () => {
         // Splash hilang dan navigator root sudah mengambil alih (layar onboarding).
         await waitFor(() => expect(queryByLabelText('Memuat aplikasi Tabungin')).toBeNull());
         expect(queryByText(/Gagal memuat database/)).toBeNull();
-        expect(await findByText('Mission Control Keuangan Harian')).toBeTruthy();
+        expect(await findByText('Catat arus uang tanpa ribet')).toBeTruthy();
     });
 
     it('shows a retry action when the database fails to initialize', async () => {
@@ -48,7 +54,7 @@ describe('App', () => {
         const { getByText, getByLabelText, queryByLabelText, queryByText } = render(<App />);
 
         await waitFor(() => expect(getByText('Gagal memuat database. Coba lagi untuk melanjutkan.')).toBeTruthy());
-        expect(queryByText('Mission Control Keuangan Harian')).toBeNull();
+        expect(queryByText('Catat arus uang tanpa ribet')).toBeNull();
 
         mockInitDatabase.mockClear();
         mockInitDatabase.mockResolvedValue(undefined);
@@ -60,5 +66,17 @@ describe('App', () => {
         await act(async () => {});
 
         errorSpy.mockRestore();
+    });
+
+    it('mounts a global ToastHost so toasts from any screen are visible', async () => {
+        const { findByText, queryByLabelText } = render(<App />);
+
+        await waitFor(() => expect(queryByLabelText('Memuat aplikasi Tabungin')).toBeNull());
+
+        act(() => {
+            showToast({ message: 'Utang lunas tersimpan' });
+        });
+
+        expect(await findByText('Utang lunas tersimpan')).toBeTruthy();
     });
 });

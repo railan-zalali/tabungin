@@ -4,10 +4,11 @@ Tabungin adalah aplikasi pencatatan keuangan berbasis Expo dan React Native deng
 
 ## Sorotan
 
-- Dashboard, transaksi, dompet, target tabungan, laporan, dan pengaturan dalam satu aplikasi.
-- Fokus Android Expo dengan UI yang lebih tegas, responsif, dan aman untuk layar kecil.
+- Dashboard Bento, transaksi cepat (Command Bar, QuickAdd, Scan Struk ML Kit on-device), multi-dompet & dompet bersama, target (tabungan, utang-piutang, anggaran), dan laporan dalam satu aplikasi.
+- Target **Android & iOS** dengan UI responsif, kontras WCAG AA, dan dukungan mode terang/gelap.
 - State management memakai Zustand, persistence lokal memakai Expo SQLite, dan backend sync memakai Supabase.
 - Sistem motion terpusat: preset bertoken + `<Reveal>` di `src/motion`, dengan varian reduced-motion untuk semua animasi — lihat `docs/motion.md`.
+- Dokumentasi utama: [`PRD.md`](PRD.md) (Single Source of Truth v4), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), dan [`docs/motion.md`](docs/motion.md).
 
 ## Stack
 
@@ -44,9 +45,11 @@ EXPO_PUBLIC_SUPABASE_ANON_KEY=your-public-anon-key
 Script penting:
 
 - `npm run start` untuk menjalankan Expo dev server
-- `npm run android` untuk membuka app di Android
+- `npm run android` untuk membangun & membuka dev client Android (diperlukan untuk modul native seperti ML Kit OCR)
 - `npm run typecheck` untuk verifikasi TypeScript
-- `npm run verify` untuk verifikasi statis cepat
+- `npm run motion:check` untuk verifikasi disiplin animasi
+- `npm run db:explain` untuk memeriksa `EXPLAIN QUERY PLAN` SQLite
+- `npm run verify` untuk verifikasi penuh (`typecheck` + `motion:check` + `jest`)
 
 ## Setup Android di Windows
 

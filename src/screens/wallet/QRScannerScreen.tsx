@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert, ActivityIndicator, Image, StatusBar } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Alert, Image, Linking, StatusBar } from 'react-native';
 import { CameraView, Camera } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
 import { useNavigation } from '@react-navigation/native';
@@ -129,6 +129,12 @@ export function QRScannerScreen() {
           <Text style={styles.permissionTitle}>Akses kamera diperlukan</Text>
           <Text style={styles.permissionText}>Izinkan kamera agar kamu bisa memindai QR undangan dompet.</Text>
           <Button
+            label="Buka Setelan"
+            onPress={() => Linking.openSettings()}
+            variant="secondary"
+            fullWidth
+          />
+          <Button
             label="Pilih QR dari Galeri"
             onPress={handlePickFromGallery}
             variant="secondary"
@@ -145,7 +151,7 @@ export function QRScannerScreen() {
               </View>
             </View>
           ) : null}
-          <Button label="Kembali" onPress={() => navigation.goBack()} variant="ghost" fullWidth />
+          <Button label="Kembali" onPress={() => navigation.goBack()} variant="secondary" fullWidth />
         </LinearGradient>
       </View>
     );
@@ -164,7 +170,12 @@ export function QRScannerScreen() {
       />
       <View style={[styles.overlay, { paddingTop: insets.top }]} pointerEvents="box-none">
         <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()} style={styles.iconBtn}>
+          <TouchableOpacity
+            onPress={() => navigation.goBack()}
+            style={styles.iconBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Tutup pemindai QR"
+          >
             <MaterialCommunityIcons name="close" size={24} color={colors.textInverse} />
           </TouchableOpacity>
           <Text style={styles.title}>Scan QR Undangan</Text>
@@ -179,7 +190,7 @@ export function QRScannerScreen() {
 
           <LinearGradient
             colors={CameraScrim}
-            style={styles.bottomSheet}
+            style={[styles.bottomSheet, { marginBottom: Math.max(insets.bottom, 12) }]}
           >
             <Text style={styles.instruction}>Arahkan kamera ke QR code undangan</Text>
             <Text style={styles.galleryHint}>Cocok untuk scan screenshot atau foto QR yang sudah tersimpan.</Text>

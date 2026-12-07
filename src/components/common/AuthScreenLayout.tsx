@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BorderRadius } from '../../constants/theme';
 import { FontFamily, FontSize, Typography } from '../../constants/typography';
 import { useScreenLayout } from '../../hooks/useScreenLayout';
@@ -44,13 +45,17 @@ export function AuthScreenLayout({
 }: AuthScreenLayoutProps) {
     const { colors, gradients } = useTheme();
     const { horizontalPadding } = useScreenLayout();
+    const insets = useSafeAreaInsets();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
 
     return (
         <ScreenShell topInset={false} bottomInset surfaceVariant="alt">
             <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.flex}>
                 <ScrollView
-                    contentContainerStyle={[styles.content, { paddingHorizontal: horizontalPadding }]}
+                    contentContainerStyle={[
+                        styles.content,
+                        { paddingTop: insets.top + 12, paddingHorizontal: horizontalPadding },
+                    ]}
                     showsVerticalScrollIndicator={false}
                     keyboardShouldPersistTaps="handled"
                 >
@@ -107,7 +112,6 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     StyleSheet.create({
         flex: { flex: 1 },
         content: {
-            paddingTop: 44,
             paddingBottom: 28,
             gap: 18,
         },

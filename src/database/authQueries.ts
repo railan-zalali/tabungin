@@ -1,62 +1,40 @@
 // Query database untuk autentikasi pengguna — auth via Supabase Auth (aman)
-// Catatan: Password hashing lokal (SHA-256 + static salt) telah dihapus karena tidak aman.
-// Semua autentikasi ditangani oleh Supabase Auth yang menggunakan bcrypt + per-user salt.
+// Catatan: Password hashing lokal (SHA-256 + static salt) dan session cache
+// custom telah dihapus. Sesi JWT ditangani langsung oleh Supabase Auth di SecureStore,
+// dan penghapusan akun dijalankan oleh Edge Function `delete-account` (P0-SEC-03).
 import * as SecureStore from 'expo-secure-store';
-import { supabase } from '../lib/supabase';
+import {
+    getSupabaseUnavailableMessage,
+    isSupabaseConfigured,
+    supabase,
+} from '../lib/supabase';
 import { clearAllData } from './schema';
 
-export interface UserRecord {
-    id: string;
-    name: string;
-    email: string;
-    avatar_color: string;
-    created_at: number;
-}
-
-const SECURE_SESSION_KEY = 'tabungin_session_v2';
+const LEGACY_SECURE_SESSION_KEY = 'tabungin_session_v2';
 
 /**
- * Hapus Akun User: Hapus data di Cloud dan Lokal
+ * Hapus Akun User secara aman via Edge Function `delete-account`.
+ * - Tidak pernah menjalankan `.delete().neq(...)` langsung pada tabel bersama.
+ * - Melempar error bila offline / server gagal sehingga pemanggil dapat
+ *   memberi tahu user tanpa mengosongkan state lokal secara diam-diam.
  */
 export async function deleteUserAccount(): Promise<void> {
-    try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
-            // Hapus data di Supabase (RLS akan membatasi ke data user sendiri)
-            // Menggunakan neq('id', '0...') adalah trik untuk 'delete all' yang valid syntaxnya
-            await Promise.all([
-                supabase.from('transactions').delete().neq('id', '00000000-0000-0000-0000-000000000000'),
-                supabase.from('saving_goals').delete().neq('id', '00000000-0000-0000-0000-000000000000'),
-                supabase.from('budgets').delete().neq('id', '00000000-0000-0000-0000-000000000000'),
-            ]);
-        }
-    } catch (e) {
-        console.error('Error deleting cloud data:', e);
-        // Lanjut hapus lokal meskipun cloud gagal, agar perangkat tetap bersih
+    if (!isSupabaseConfigured) {
+        throw new Error(getSupabaseUnavailableMessage('Hapus akun'));
     }
 
-    // Hapus data lokal
+    const { error } = await supabase.functions.invoke('delete-account');
+    if (error) {
+        throw new Error(
+            error.message || 'Gagal menghapus akun di server. Pastikan perangkat terhubung ke internet.',
+        );
+    }
+
     await clearAllData();
-
-    // Hapus session
     await clearSession();
-    await supabase.auth.signOut();
-}
-
-export async function saveSession(user: UserRecord): Promise<void> {
-    await SecureStore.setItemAsync(SECURE_SESSION_KEY, JSON.stringify(user));
-}
-
-export async function loadSession(): Promise<UserRecord | null> {
-    try {
-        const raw = await SecureStore.getItemAsync(SECURE_SESSION_KEY);
-        if (!raw) return null;
-        return JSON.parse(raw) as UserRecord;
-    } catch {
-        return null;
-    }
+    await supabase.auth.signOut().catch(() => undefined);
 }
 
 export async function clearSession(): Promise<void> {
-    await SecureStore.deleteItemAsync(SECURE_SESSION_KEY);
+    await SecureStore.deleteItemAsync(LEGACY_SECURE_SESSION_KEY).catch(() => undefined);
 }

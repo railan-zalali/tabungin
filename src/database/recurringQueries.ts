@@ -1,5 +1,6 @@
 // Recurring Transactions Queries
 import { getInitializedDatabase } from './schema';
+import { runInTransaction } from './transaction';
 import { supabase } from '../lib/supabase';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -264,18 +265,40 @@ export function calculateNextOccurrence(
       return new Date(current.getTime() + 14 * 24 * 60 * 60 * 1000).getTime();
 
     case 'monthly': {
-      const nextDate = new Date(current);
-      nextDate.setMonth(nextDate.getMonth() + 1);
-      if (transaction.day_of_month) {
-        nextDate.setDate(transaction.day_of_month);
-      }
-      return nextDate.getTime();
+      // Gunakan day_of_month (atau hari dari start_date) sebagai anchor agar
+      // 31 Jan -> 28/29 Feb -> 31 Mar tidak lompat ke Maret atau terkunci di tanggal 28.
+      const anchorDay = transaction.day_of_month ?? new Date(transaction.start_date).getDate();
+      const targetYear = current.getFullYear();
+      const targetMonth = current.getMonth() + 1;
+      const daysInTargetMonth = new Date(targetYear, targetMonth + 1, 0).getDate();
+      const clampedDay = Math.min(anchorDay, daysInTargetMonth);
+      return new Date(
+        targetYear,
+        targetMonth,
+        clampedDay,
+        current.getHours(),
+        current.getMinutes(),
+        current.getSeconds(),
+        current.getMilliseconds(),
+      ).getTime();
     }
 
     case 'yearly': {
-      const nextDate = new Date(current);
-      nextDate.setFullYear(nextDate.getFullYear() + 1);
-      return nextDate.getTime();
+      const anchorDate = new Date(transaction.start_date);
+      const anchorDay = transaction.day_of_month ?? anchorDate.getDate();
+      const targetYear = current.getFullYear() + 1;
+      const targetMonth = current.getMonth();
+      const daysInTargetMonth = new Date(targetYear, targetMonth + 1, 0).getDate();
+      const clampedDay = Math.min(anchorDay, daysInTargetMonth);
+      return new Date(
+        targetYear,
+        targetMonth,
+        clampedDay,
+        current.getHours(),
+        current.getMinutes(),
+        current.getSeconds(),
+        current.getMilliseconds(),
+      ).getTime();
     }
 
     default:
@@ -297,7 +320,7 @@ export async function syncRemoteRecurringTransactions(userId: string): Promise<v
 
   const db = await getInitializedDatabase();
   try {
-    await db.withTransactionAsync(async () => {
+    await runInTransaction(db, async () => {
       for (const tx of (data ?? [])) {
         const existing = await db.getFirstAsync<{ sync_status: string }>(
           'SELECT sync_status FROM recurring_transactions WHERE id = ?',

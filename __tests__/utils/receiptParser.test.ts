@@ -45,6 +45,12 @@ describe('parseReceiptNumber', () => {
         expect(parseReceiptNumber('12.49')).toBe(12);
     });
 
+    it('handles OCR dot-before-cents misread without 100x inflation', () => {
+        expect(parseReceiptNumber('1.000.00')).toBe(1000);
+        expect(parseReceiptNumber('25.000.00')).toBe(25000);
+        expect(parseReceiptNumber('1.250.000.50')).toBe(1250001);
+    });
+
     it('returns null when there is no digit', () => {
         expect(parseReceiptNumber('total')).toBeNull();
         expect(parseReceiptNumber('')).toBeNull();
@@ -100,6 +106,40 @@ describe('parseAmount', () => {
         expect(parseAmount('Struk 2026\nTerima kasih').value).toBeNull();
         expect(parseAmount('').value).toBeNull();
     });
+
+    it('ignores TOTAL DISKON / HEMAT / POTONGAN / ITEM / QTY / KEMBALI lines', () => {
+        const receipt = [
+            'INDOMARET',
+            'TOTAL ITEM 4',
+            'TOTAL QTY 5',
+            'TOTAL DISKON 5.000',
+            'TOTAL HEMAT 5.000',
+            'TOTAL POTONGAN 5.000',
+            'TOTAL BAYAR 42.500',
+            'TUNAI 50.000',
+            'KEMBALI 7.500',
+            'KEMBALIAN 7.500',
+        ].join('\n');
+        expect(parseAmount(receipt).value).toBe(42500);
+    });
+
+    it('prefers HARGA JUAL over TUNAI / CASH on Indomaret receipts', () => {
+        const indomaret = [
+            'INDOMARET',
+            'AQUA 600ML 4.000',
+            'ROTI COKLAT 14.500',
+            'HARGA JUAL 18.500',
+            'TUNAI 50.000',
+            'KEMBALI 31.500',
+        ].join('\n');
+        expect(parseAmount(indomaret).value).toBe(18500);
+    });
+
+    it('accepts valid Rp 2.000–2.100 parking receipt amounts', () => {
+        expect(parseAmount('PARKIR MOTOR\nTOTAL 2.000').value).toBe(2000);
+        expect(parseAmount('PARKIR\nRp 2.000').value).toBe(2000);
+        expect(parseAmount('TOTAL Rp 2.100').value).toBe(2100);
+    });
 });
 
 describe('parseDate', () => {
@@ -144,6 +184,13 @@ describe('parseDate', () => {
     it('prefers a line with the date keyword', () => {
         const result = parseDate('Cetak 24/10/2026\nTanggal 25/10/2026', NOW);
         expect(result.value).toBe(localDate(2026, 10, 25));
+    });
+
+    it('does not parse dotted timestamps like 12.04.26 or 14.30 as dates', () => {
+        expect(parseDate('12.04.26', NOW).value).toBeNull();
+        expect(parseDate('Jam 14.30 WIB', NOW).value).toBeNull();
+        expect(parseDate('12.04.26 25/10/2026', NOW).value).toBe(localDate(2026, 10, 25));
+        expect(parseDate('25/10/2026 12.04.26', NOW).value).toBe(localDate(2026, 10, 25));
     });
 });
 

@@ -1,31 +1,30 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
-    Dimensions,
     FlatList,
+    KeyboardAvoidingView,
+    Platform,
+    ScrollView,
     StyleSheet,
     Text,
     TextInput,
     TouchableOpacity,
+    useWindowDimensions,
     View,
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import Animated from 'react-native-reanimated';
 import { BorderRadius } from '../../constants/theme';
 import { FontFamily, FontSize, Typography } from '../../constants/typography';
 import { ProfileColorChoices } from '../../constants/colors';
 import { formatInputRupiah, parseRupiah } from '../../utils/currency';
 import { HapticPattern } from '../../utils/hapticPatterns';
-import { motion, useMasterTimeline } from '../../motion';
-import { useTimelineTransform } from '../../motion/masterTimeline';
+import { Reveal } from '../../components/common/Reveal';
 import { ScreenShell } from '../../components/common/ScreenShell';
 import { Button } from '../../components/common/Button';
 import { useTheme } from '../../store/useThemeStore';
 import type { RootStackParamList } from '../../types/navigation';
-
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 interface Slide {
     id: string;
@@ -47,14 +46,14 @@ const SLIDES: Slide[] = [
         id: 'goals',
         icon: 'bullseye-arrow',
         title: 'Dorong target pribadi dan bersama',
-        description: 'Tabungan, progress, dan konteks shared wallet terasa rapi sehingga tujuan lebih mudah dipantau.',
+        description: 'Tabungan, progres, dan dompet bersama terasa rapi sehingga tujuan lebih mudah dipantau.',
         accent: 'warning',
     },
     {
         id: 'insight',
         icon: 'chart-box-outline',
-        title: 'Baca insight yang benar-benar berguna',
-        description: 'Snapshot, tren, dan insight keuangan membantu kamu ambil keputusan tanpa tenggelam di angka.',
+        title: 'Baca ringkasan yang benar-benar berguna',
+        description: 'Ringkasan, tren, dan analisis keuangan membantu kamu ambil keputusan tanpa tenggelam di angka.',
         accent: 'info',
     },
     // Dua slide terakhir interaktif (Konsep C §C.1.1). Keduanya opsional —
@@ -70,7 +69,7 @@ const SLIDES: Slide[] = [
         id: 'goal',
         icon: 'piggy-bank-outline',
         title: 'Buat target pertama',
-        description: 'Satu target saja cukup sebagai titik awal. Lewati kalau mau mulai dari dashboard kosong dulu.',
+        description: 'Satu target saja cukup sebagai titik awal. Lewati kalau mau mulai dari beranda kosong dulu.',
         accent: 'warning',
     },
 ];
@@ -88,19 +87,16 @@ function resolveSlidePalette(colors: ReturnType<typeof useTheme>['colors'], acce
 }
 
 /**
- * Satu slide onboarding — ONB-1 (PRD-v3 §6.4).
+ * Satu slide onboarding — P0-UI-01.
  *
- * Dua pemakaian `FadeInDown.delay(index*80).springify()` (delay berantai
- * manual) diganti SATU timeline per slide (MOT-1, padanan `gsap.timeline()`):
- *   judul → ilustrasi/stage → badan
- * Timeline `restart()` saat slide jadi aktif — offset tidak bergantung pada
- * indeks slide (tak ada delay berantai `index*80`). Mode reduce: tanpa
- * animasi (konten instanul statis).
+ * Menggunakan `<Reveal>` (preset bertoken + `useReducedMotion()` internal) agar
+ * aman terhadap re-render saat swipe, pilih warna aksen, maupun mengetik target,
+ * serta menjaga urutan DOM konsisten di mode normal maupun reduced-motion.
  */
 function OnboardingSlide({
     slide,
     palette,
-    isActive,
+    screenWidth,
     accentColor,
     setAccentColor,
     goalName,
@@ -110,7 +106,7 @@ function OnboardingSlide({
 }: {
     slide: Slide;
     palette: ReturnType<typeof resolveSlidePalette>;
-    isActive: boolean;
+    screenWidth: number;
     accentColor: string;
     setAccentColor: (color: string) => void;
     goalName: string;
@@ -120,31 +116,6 @@ function OnboardingSlide({
 }) {
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
-    const reducedMotion = motion.useReducedMotion();
-
-    // ── ONB-1: satu timeline per slide — judul → ilustrasi → badan ──────
-    // Timelines DIBUAT SEKALI per mount slide; langkahnya dimainkan ulang
-    // dengan restart() tiap slide aktif (tanpa delay berantai manual).
-    const M = motion.tokens;
-    const tl = useMasterTimeline();
-    const title = tl.from({ y: 14, opacity: 0 }, 0, { label: 'title', duration: M.duration.normal });
-    const stage = tl.from({ scale: 0.94, opacity: 0 }, 'title+=60', { label: 'stage', duration: M.duration.slow });
-    const body = tl.from({ y: 10, opacity: 0 }, 'stage+=90', { label: 'body', duration: M.duration.normal });
-
-    const titleStyle = useTimelineTransform(tl, title);
-    const stageStyle = useTimelineTransform(tl, stage);
-    const bodyStyle = useTimelineTransform(tl, body);
-
-    useEffect(() => {
-        if (reducedMotion || !isActive) return;
-        tl.restart();
-        // Kill timeline saat unmount dijalankan lewat cleanup internal;
-        // `seek(0)` saat slide tidak aktif supaya sisa offset tidak
-        // terlihat bila FlatsList slide posisi windowing memasang ulang.
-        return () => {
-            tl.kill();
-        };
-    }, [isActive, reducedMotion, tl]);
 
     // Pemilih warna & target (slide interaktif, Konsep C §C.1.1).
     const stageContent =
@@ -187,6 +158,7 @@ function OnboardingSlide({
                     placeholder="Contoh: Dana darurat"
                     placeholderTextColor={colors.textDisabled}
                     accessibilityLabel="Nama target pertama"
+                    returnKeyType="next"
                 />
                 <TextInput
                     style={styles.goalAmountInput}
@@ -196,6 +168,7 @@ function OnboardingSlide({
                     placeholderTextColor={colors.textDisabled}
                     keyboardType="numeric"
                     accessibilityLabel="Nominal target pertama"
+                    returnKeyType="done"
                 />
                 <Text style={styles.goalHint}>Boleh dikosongkan, bisa dibuat nanti.</Text>
             </View>
@@ -206,39 +179,32 @@ function OnboardingSlide({
             </View>
         );
 
-    if (reducedMotion) {
-        // ONB-1 mode reduce: fade instan → tanpa transform, konten statis.
-        return (
-            <View style={[styles.slide, { width: SCREEN_WIDTH }]}>
-                <View style={[styles.slideCard, { backgroundColor: colors.panelSurface }]}>
-                    {stageContent}
-                    <View style={styles.slideCopy}>
-                        <Text style={styles.slideTitle}>{slide.title}</Text>
-                        <Text style={styles.slideDescription}>{slide.description}</Text>
-                    </View>
-                </View>
-            </View>
-        );
-    }
-
     return (
-        <View style={[styles.slide, { width: SCREEN_WIDTH }]}>
+        <ScrollView
+            style={{ width: screenWidth }}
+            contentContainerStyle={styles.slide}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            bounces={false}
+        >
             <View style={[styles.slideCard, { backgroundColor: colors.panelSurface }]}>
-                {/* Urutan ONB-1: judul → ilustrasi/stage → badan */}
-                <Animated.View style={titleStyle}>
+                <Reveal index={0} preset="enterStack">
                     <Text style={styles.slideTitle}>{slide.title}</Text>
-                </Animated.View>
-                <Animated.View style={stageStyle}>{stageContent}</Animated.View>
-                <Animated.View style={bodyStyle}>
+                </Reveal>
+                <Reveal index={1} preset="fade">
+                    {stageContent}
+                </Reveal>
+                <Reveal index={2} preset="enterStack">
                     <Text style={styles.slideDescription}>{slide.description}</Text>
-                </Animated.View>
+                </Reveal>
             </View>
-        </View>
+        </ScrollView>
     );
 }
 
 export function OnboardingScreen() {
     const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+    const { width: screenWidth } = useWindowDimensions();
     const flatListRef = useRef<FlatList<Slide>>(null);
     const [currentIndex, setCurrentIndex] = useState(0);
     const { colors, gradients } = useTheme();
@@ -261,7 +227,9 @@ export function OnboardingScreen() {
 
     const handleNext = () => {
         if (currentIndex < SLIDES.length - 1) {
-            flatListRef.current?.scrollToIndex({ index: currentIndex + 1, animated: true });
+            const nextIndex = currentIndex + 1;
+            setCurrentIndex(nextIndex);
+            flatListRef.current?.scrollToIndex({ index: nextIndex, animated: true });
             return;
         }
         // Slide personalisasi terakhir: bawa pilihan ke Register supaya akun
@@ -271,88 +239,102 @@ export function OnboardingScreen() {
 
     return (
         <ScreenShell topInset={false} bottomInset surfaceVariant="alt">
-            <View style={styles.topBar}>
-                <View style={styles.brandWrap}>
-                    <LinearGradient colors={gradients.hero as unknown as [string, string, ...string[]]} style={styles.brandIcon}>
-                        <MaterialCommunityIcons name="piggy-bank-outline" size={28} color={colors.textInverse} />
-                    </LinearGradient>
-                    <View>
-                        <Text style={styles.brandTitle}>Tabungin</Text>
-                        <Text style={styles.brandSubtitle}>Rapi, tenang, dan selalu kontekstual.</Text>
+            <KeyboardAvoidingView
+                style={styles.keyboardWrap}
+                behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+            >
+                <View style={styles.topBar}>
+                    <View style={styles.brandWrap}>
+                        <LinearGradient colors={gradients.hero as unknown as [string, string, ...string[]]} style={styles.brandIcon}>
+                            <MaterialCommunityIcons name="piggy-bank-outline" size={28} color={colors.textInverse} />
+                        </LinearGradient>
+                        <View>
+                            <Text style={styles.brandTitle}>Tabungin</Text>
+                            <Text style={styles.brandSubtitle}>Rapi, tenang, dan selalu kontekstual.</Text>
+                        </View>
                     </View>
+
+                    <TouchableOpacity style={styles.skipBtn} onPress={() => navigation.navigate('Login')}>
+                        <Text style={styles.skipText}>Lewati</Text>
+                    </TouchableOpacity>
                 </View>
 
-                <TouchableOpacity style={styles.skipBtn} onPress={() => navigation.navigate('Login')}>
-                    <Text style={styles.skipText}>Lewati</Text>
-                </TouchableOpacity>
-            </View>
-
-            <View style={styles.heroIntro}>
-                <Text style={styles.eyebrow}>Mission Control Keuangan Harian</Text>
-                <Text style={styles.heroTitle}>Biar setiap rupiah terasa jelas, bukan sekadar tercatat.</Text>
-            </View>
-
-            <FlatList
-                ref={flatListRef}
-                data={SLIDES}
-                keyExtractor={(item) => item.id}
-                horizontal
-                pagingEnabled
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.slider}
-                onMomentumScrollEnd={(event) => {
-                    const index = Math.round(event.nativeEvent.contentOffset.x / SCREEN_WIDTH);
-                    setCurrentIndex(index);
-                }}
-                renderItem={({ item, index }) => {
-                    const palette = resolveSlidePalette(colors, item.accent);
-                    return (
-                        <OnboardingSlide
-                            slide={item}
-                            palette={palette}
-                            isActive={index === currentIndex}
-                            accentColor={accentColor}
-                            setAccentColor={setAccentColor}
-                            goalName={goalName}
-                            setGoalName={setGoalName}
-                            goalInput={goalInput}
-                            setGoalInput={setGoalInput}
-                        />
-                    );
-                }}
-            />
-
-            <View style={styles.footer}>
-                <View style={styles.progressRow} accessibilityLabel={`Slide ${currentIndex + 1} dari ${SLIDES.length}`}>
-                    {SLIDES.map((slide, index) => (
-                        <View
-                            key={slide.id}
-                            style={[styles.dot, index === currentIndex ? styles.dotActive : styles.dotInactive]}
-                        />
-                    ))}
+                <View style={styles.heroIntro}>
+                    <Text style={styles.eyebrow}>Catatan Keuangan Harian</Text>
+                    <Text style={styles.heroTitle}>Biar setiap rupiah terasa jelas, bukan sekadar tercatat.</Text>
                 </View>
 
-                <Button
-                    label={currentIndex === SLIDES.length - 1 ? 'Lanjut buat akun' : 'Lanjut'}
-                    onPress={handleNext}
-                    variant="primary"
-                    size="lg"
-                    fullWidth
+                <FlatList
+                    ref={flatListRef}
+                    data={SLIDES}
+                    keyExtractor={(item) => item.id}
+                    horizontal
+                    pagingEnabled
+                    showsHorizontalScrollIndicator={false}
+                    keyboardShouldPersistTaps="handled"
+                    getItemLayout={(_, index) => ({
+                        length: screenWidth,
+                        offset: screenWidth * index,
+                        index,
+                    })}
+                    contentContainerStyle={styles.slider}
+                    onMomentumScrollEnd={(event) => {
+                        const index = Math.round(event.nativeEvent.contentOffset.x / screenWidth);
+                        setCurrentIndex(index);
+                    }}
+                    renderItem={({ item }) => {
+                        const palette = resolveSlidePalette(colors, item.accent);
+                        return (
+                            <OnboardingSlide
+                                slide={item}
+                                palette={palette}
+                                screenWidth={screenWidth}
+                                accentColor={accentColor}
+                                setAccentColor={setAccentColor}
+                                goalName={goalName}
+                                setGoalName={setGoalName}
+                                goalInput={goalInput}
+                                setGoalInput={setGoalInput}
+                            />
+                        );
+                    }}
                 />
 
-                <TouchableOpacity
-                    style={styles.secondaryCta}
-                    onPress={() => navigation.navigate('Register', preferences)}
-                >
-                    <Text style={styles.secondaryCtaText}>Belum punya akun? Buat akun baru</Text>
-                </TouchableOpacity>
-            </View>
+                <View style={styles.footer}>
+                    <View style={styles.progressRow} accessibilityLabel={`Slide ${currentIndex + 1} dari ${SLIDES.length}`}>
+                        {SLIDES.map((slide, index) => (
+                            <View
+                                key={slide.id}
+                                style={[styles.dot, index === currentIndex ? styles.dotActive : styles.dotInactive]}
+                            />
+                        ))}
+                    </View>
+
+                    <Button
+                        label={currentIndex === SLIDES.length - 1 ? 'Lanjut buat akun' : 'Lanjut'}
+                        onPress={handleNext}
+                        variant="primary"
+                        size="lg"
+                        fullWidth
+                    />
+
+                    <TouchableOpacity
+                        style={styles.secondaryCta}
+                        onPress={() => navigation.navigate('Register', preferences)}
+                    >
+                        <Text style={styles.secondaryCtaText}>Belum punya akun? Buat akun baru</Text>
+                    </TouchableOpacity>
+                </View>
+            </KeyboardAvoidingView>
         </ScreenShell>
     );
 }
 
 const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     StyleSheet.create({
+        keyboardWrap: {
+            flex: 1,
+        },
         topBar: {
             flexDirection: 'row',
             alignItems: 'center',

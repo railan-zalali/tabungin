@@ -119,7 +119,17 @@ export function NotificationScreen() {
 
     const handleNotificationPress = useCallback((notification: NotificationType) => {
         if (notification.data?.goalId) {
-            navigation.navigate('Savings', { screen: 'SavingDetail', params: { goalId: notification.data.goalId } });
+            navigation.navigate('Main', {
+                screen: 'Targets',
+                params: { screen: 'SavingDetail', params: { goalId: notification.data.goalId } },
+            });
+            return;
+        }
+        if (notification.type === 'budget_warning') {
+            navigation.navigate('Main', {
+                screen: 'Targets',
+                params: { screen: 'TargetHub', params: { initialSegment: 'budget' } },
+            });
             return;
         }
         if (notification.data?.walletId) {
@@ -158,7 +168,7 @@ export function NotificationScreen() {
                             eyebrow="Inbox Aktivitas"
                             title="Pusat notifikasi"
                             value={`${notifications.length} item`}
-                            description="Baca update penting dari target, budget, dan kolaborasi dompet tanpa kehilangan konteks."
+                            description="Baca update penting dari target, anggaran, dan kolaborasi dompet tanpa kehilangan konteks."
                             icon="bell-badge-outline"
                             badges={
                                 <>
@@ -173,7 +183,7 @@ export function NotificationScreen() {
                     <EmptyState
                         icon="bell-off-outline"
                         title="Belum ada notifikasi"
-                        description="Saat ada update penting dari target, budget, atau wallet bersama, semuanya akan muncul di sini."
+                        description="Saat ada update penting dari target, anggaran, atau dompet bersama, semuanya akan muncul di sini."
                         actionLabel="Muat ulang"
                         onAction={handleRefresh}
                     />

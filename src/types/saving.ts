@@ -3,6 +3,7 @@
 export type PeriodType = 'daily' | 'weekly' | 'monthly';
 export type GoalPermissionLevel = 'read_only' | 'read_write' | 'admin';
 export type GoalScope = 'personal' | 'shared_wallet' | 'shared_direct';
+export type GoalRole = 'owner' | 'editor' | 'viewer';
 
 export interface SavingGoal {
     id: string;
@@ -22,6 +23,7 @@ export interface SavingGoal {
     created_at: number;
     wallet_id?: string;
     profile_id?: string;
+    is_shared?: boolean;
 }
 
 export interface SavingLog {
@@ -29,8 +31,18 @@ export interface SavingLog {
     goal_id: string;
     amount: number;
     note: string | null;
+    actor_name?: string | null;
     date: number;
     created_at: number;
+}
+
+export type SavingLogInput = Omit<SavingLog, 'id' | 'created_at'>;
+
+export interface GoalContributorSummary {
+    actorName: string;
+    totalAmount: number;
+    count: number;
+    percentage: number;
 }
 
 export interface SavingGoalWithLogs extends SavingGoal {

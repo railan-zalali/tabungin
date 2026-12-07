@@ -9,7 +9,7 @@ import Animated from 'react-native-reanimated';
 
 import { BorderRadius } from '../../constants/theme';
 import { FontFamily, FontSize } from '../../constants/typography';
-import { listLayout } from '../../motion';
+import { listLayout, useReducedMotion } from '../../motion';
 import { useScreenLayout } from '../../hooks/useScreenLayout';
 import { useDebtStore } from '../../store/useDebtStore';
 import { useTheme } from '../../store/useThemeStore';
@@ -37,20 +37,21 @@ import { showToast } from '../../components/common/Toast';
 import { ProgressBar } from '../../components/saving/ProgressBar';
 import { AddPaymentModal } from '../../components/debt/AddPaymentModal';
 import { HapticPattern } from '../../utils/hapticPatterns';
-import type { TransactionNavigationProp, TransactionStackParamList } from '../../types/navigation';
+import type { TargetNavigationProp, TargetStackParamList } from '../../types/navigation';
 
-type DebtDetailRoute = RouteProp<TransactionStackParamList, 'DebtDetail'>;
+type DebtDetailRoute = RouteProp<TargetStackParamList, 'DebtDetail'>;
 
 /** Kategori transaksi untuk pembayaran utang/piutang. */
 const PAYMENT_CATEGORY = 'Lainnya';
 
 export function DebtDetailScreen() {
-    const navigation = useNavigation<TransactionNavigationProp<'DebtDetail'>>();
+    const navigation = useNavigation<TargetNavigationProp<'DebtDetail'>>();
     const route = useRoute<DebtDetailRoute>();
     const { debtId } = route.params;
 
     const { colors } = useTheme();
-    const { contentBottomSpacing } = useScreenLayout();
+    const { insets } = useScreenLayout();
+    const reducedMotion = useReducedMotion();
     const styles = useMemo(() => getStyles(colors), [colors]);
 
     const { currentDebt, currentPayments, loadDebtById, loadPayments, addPayment, editDebt, removeDebt, loadSummary } =
@@ -134,53 +135,66 @@ export function DebtDetailScreen() {
 
     const handleMarkPaid = () => {
         if (!debt) return;
-        Alert.alert('Tandai lunas?', 'Sisa tagihan akan disetel nol dan tidak menerima pembayaran baru.', [
-            { text: 'Batal', style: 'cancel' },
-            {
-                text: 'Tandai Lunas',
-                style: 'destructive',
-                onPress: async () => {
-                    await editDebt(debt.id, { status: 'paid', remaining_amount: 0 });
-                    await cancelDebtReminder(debt.id);
-                    await Promise.all([loadDebtById(debtId), loadSummary()]);
+        const isReceivableDebt = debt.type === 'receivable';
+        Alert.alert(
+            'Tandai lunas?',
+            isReceivableDebt
+                ? 'Sisa piutang akan disetel nol dan tidak menerima pencatatan baru.'
+                : 'Sisa tagihan akan disetel nol dan tidak menerima pembayaran baru.',
+            [
+                { text: 'Batal', style: 'cancel' },
+                {
+                    text: 'Tandai Lunas',
+                    style: 'destructive',
+                    onPress: async () => {
+                        await editDebt(debt.id, { status: 'paid', remaining_amount: 0 });
+                        await cancelDebtReminder(debt.id);
+                        await Promise.all([loadDebtById(debtId), loadSummary()]);
 
-                    // TGT-2: umpan balik sukses setelah data benar-benar tersimpan.
-                    // Toast hanya dipancarkan di sini (HOST sudah terpasang di
-                    // Beranda); haptic mengikuti gate `utils/hapticPatterns`.
-                    HapticPattern.success();
-                    showToast({
-                        message:
-                            debt.type === 'receivable'
+                        // TGT-2: umpan balik sukses setelah data benar-benar tersimpan.
+                        // Toast hanya dipancarkan di sini (HOST sudah terpasang di
+                        // Beranda); haptic mengikuti gate `utils/hapticPatterns`.
+                        HapticPattern.success();
+                        showToast({
+                            message: isReceivableDebt
                                 ? `${debt.counterparty} melunas — piutang tertagih 🎉`
                                 : `${debt.counterparty} lunas — utang beres 🎉`,
-                    });
+                        });
+                    },
                 },
-            },
-        ]);
+            ],
+        );
     };
 
     const handleDelete = () => {
         if (!debt) return;
-        Alert.alert('Hapus utang?', 'Riwayat pembayaran ikut dihapus. Transaksi dompet tidak ikut terhapus.', [
-            { text: 'Batal', style: 'cancel' },
-            {
-                text: 'Hapus',
-                style: 'destructive',
-                onPress: async () => {
-                    await removeDebt(debt.id);
-                    await cancelDebtReminder(debt.id);
-                    await loadSummary();
-                    navigation.goBack();
+        const isReceivableDebt = debt.type === 'receivable';
+        Alert.alert(
+            isReceivableDebt ? 'Hapus piutang?' : 'Hapus utang?',
+            isReceivableDebt
+                ? 'Riwayat penerimaan ikut dihapus. Transaksi dompet tidak ikut terhapus.'
+                : 'Riwayat pembayaran ikut dihapus. Transaksi dompet tidak ikut terhapus.',
+            [
+                { text: 'Batal', style: 'cancel' },
+                {
+                    text: 'Hapus',
+                    style: 'destructive',
+                    onPress: async () => {
+                        await removeDebt(debt.id);
+                        await cancelDebtReminder(debt.id);
+                        await loadSummary();
+                        navigation.goBack();
+                    },
                 },
-            },
-        ]);
+            ],
+        );
     };
 
     if (!debt) {
         return (
             <ScreenShell topInset={false} bottomInset surfaceVariant="alt">
                 <AppScreenHeader
-                    title="Detail Utang"
+                    title="Detail Utang & Piutang"
                     showBack
                     onBackPress={() => navigation.goBack()}
                     variant="transparent"
@@ -190,7 +204,7 @@ export function DebtDetailScreen() {
                     <Reveal preset="fade">
                         <EmptyState
                             icon="alert-circle-outline"
-                            title="Utang tidak ditemukan"
+                            title="Catatan tidak ditemukan"
                             description="Data ini mungkin sudah dihapus atau belum selesai dimuat."
                             actionLabel="Kembali"
                             onAction={() => navigation.goBack()}
@@ -201,6 +215,7 @@ export function DebtDetailScreen() {
         );
     }
 
+    const isReceivable = debt.type === 'receivable';
     const paid = getDebtPaidAmount(debt);
     const progress = getDebtProgress(debt);
     const dueState = getDebtDueState(debt);
@@ -208,29 +223,36 @@ export function DebtDetailScreen() {
     const canPay = debt.status === 'active' && debt.remaining_amount > 0;
     const infoRows = [
         { label: 'Total', value: formatCurrency(debt.amount) },
-        { label: 'Terbayar', value: formatCurrency(paid) },
+        { label: isReceivable ? 'Diterima' : 'Terbayar', value: formatCurrency(paid) },
         ...(debt.interest_rate > 0
             ? [{ label: `Bunga (${debt.interest_rate}%)`, value: formatCurrency(totalWithInterest) }]
             : []),
         { label: 'Sisa', value: formatCurrency(debt.remaining_amount) },
         { label: 'Status', value: getDebtStatusLabel(debt.status) },
-        { label: 'Sumber dana', value: wallet?.name ?? 'Tanpa dompet' },
+        { label: isReceivable ? 'Dompet tujuan' : 'Sumber dana', value: wallet?.name ?? 'Tanpa dompet' },
     ];
 
     return (
-        <ScreenShell topInset={false} bottomInset surfaceVariant="alt">
+        <ScreenShell topInset={false} bottomInset={false} surfaceVariant="alt">
             <AppScreenHeader
-                title="Detail Utang"
+                title={isReceivable ? 'Detail Piutang' : 'Detail Utang'}
                 subtitle={getDebtTypeLabel(debt.type)}
                 showBack
                 onBackPress={() => navigation.goBack()}
-                rightAction={{ icon: 'pencil', label: 'Ubah utang', onPress: () => navigation.navigate('AddDebt', { editId: debt.id }) }}
+                rightAction={{
+                    icon: 'pencil',
+                    label: isReceivable ? 'Ubah piutang' : 'Ubah utang',
+                    onPress: () => navigation.navigate('AddDebt', { editId: debt.id }),
+                }}
                 variant="transparent"
             />
 
             <ScrollView
                 showsVerticalScrollIndicator={false}
-                contentContainerStyle={[styles.content, { paddingBottom: contentBottomSpacing + 96 }]}
+                contentContainerStyle={[
+                    styles.content,
+                    { paddingBottom: Math.max(insets.bottom, 16) + 148 },
+                ]}
             >
                 {/* MOT-3: hero → rincian → riwayat, satu urutan Reveal. */}
                 <Reveal index={0} style={styles.heroCard}>
@@ -251,7 +273,9 @@ export function DebtDetailScreen() {
                     {debt.note ? <Text style={styles.heroNote}>{debt.note}</Text> : null}
 
                     <View style={styles.balanceWrap}>
-                        <Text style={styles.balanceLabel}>Sisa yang harus dibayar</Text>
+                        <Text style={styles.balanceLabel}>
+                            {isReceivable ? 'Sisa yang belum diterima' : 'Sisa yang harus dibayar'}
+                        </Text>
                         <Text style={styles.balanceValue}>{formatCurrency(debt.remaining_amount)}</Text>
                     </View>
 
@@ -260,8 +284,12 @@ export function DebtDetailScreen() {
                         color={debt.status === 'active' ? colors.primary : colors.success}
                         height={10}
                         showLabel
-                        label={`${progress}% terbayar`}
-                        accessibilityLabel={`Progres pembayaran ${debt.counterparty}`}
+                        label={`${progress}% ${isReceivable ? 'diterima' : 'terbayar'}`}
+                        accessibilityLabel={
+                            isReceivable
+                                ? `Progres penerimaan ${debt.counterparty}`
+                                : `Progres pembayaran ${debt.counterparty}`
+                        }
                     />
                 </Reveal>
 
@@ -279,22 +307,26 @@ export function DebtDetailScreen() {
 
                 <Reveal index={2} style={styles.block}>
                     <SectionHeader
-                        title="Riwayat Pembayaran"
+                        title={isReceivable ? 'Riwayat Penerimaan' : 'Riwayat Pembayaran'}
                         subtitle={`${currentPayments.length} transaksi tercatat`}
                     />
                     {currentPayments.length === 0 ? (
                         <EmptyState
                             icon="history"
-                            title="Belum ada pembayaran"
-                            description="Catat pembayaran pertama untuk mulai mengurangi sisa utang."
+                            title={isReceivable ? 'Belum ada penerimaan' : 'Belum ada pembayaran'}
+                            description={
+                                isReceivable
+                                    ? 'Catat penerimaan pertama untuk mulai mengurangi sisa piutang.'
+                                    : 'Catat pembayaran pertama untuk mulai mengurangi sisa utang.'
+                            }
                             compact
-                            actionLabel={canPay ? 'Catat pembayaran' : undefined}
+                            actionLabel={canPay ? (isReceivable ? 'Catat penerimaan' : 'Catat pembayaran') : undefined}
                             onAction={canPay ? openPaymentModal : undefined}
                         />
                     ) : (
                         // MOT-7: entri baris bertoken; pergantian data
                         // (pembayaran baru) berpindah halus via listLayout.
-                        <Animated.View style={styles.paymentList} layout={listLayout()}>
+                        <Animated.View style={styles.paymentList} layout={listLayout({ reduced: reducedMotion })}>
                             {currentPayments.map((payment, index) => (
                                 <Reveal
                                     key={payment.id}
@@ -323,16 +355,22 @@ export function DebtDetailScreen() {
                 </Reveal>
             </ScrollView>
 
-            <View style={styles.footer}>
+            <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
                 <TouchableOpacity
                     style={[styles.payButton, !canPay && styles.payButtonDisabled]}
                     onPress={openPaymentModal}
                     disabled={!canPay}
                     accessibilityRole="button"
-                    accessibilityLabel="Catat pembayaran"
+                    accessibilityLabel={isReceivable ? 'Catat penerimaan' : 'Catat pembayaran'}
                 >
-                    <Text style={styles.payButtonText}>
-                        {canPay ? 'Catat Pembayaran' : 'Sudah tidak ada sisa tagihan'}
+                    <Text style={[styles.payButtonText, !canPay && styles.payButtonTextDisabled]}>
+                        {canPay
+                            ? isReceivable
+                                ? 'Catat Penerimaan'
+                                : 'Catat Pembayaran'
+                            : isReceivable
+                              ? 'Piutang sudah lunas'
+                              : 'Sudah tidak ada sisa tagihan'}
                     </Text>
                 </TouchableOpacity>
 
@@ -351,7 +389,7 @@ export function DebtDetailScreen() {
                         style={styles.secondaryButton}
                         onPress={handleDelete}
                         accessibilityRole="button"
-                        accessibilityLabel="Hapus utang"
+                        accessibilityLabel={isReceivable ? 'Hapus piutang' : 'Hapus utang'}
                     >
                         <Text style={[styles.secondaryButtonText, styles.destructiveText]}>Hapus</Text>
                     </TouchableOpacity>
@@ -492,7 +530,6 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
             bottom: 0,
             paddingHorizontal: 20,
             paddingTop: 12,
-            paddingBottom: 24,
             backgroundColor: colors.surfaceElevated,
             borderTopWidth: 1,
             borderTopColor: colors.border,
@@ -512,7 +549,10 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
         payButtonText: {
             fontFamily: FontFamily.bodyBold,
             fontSize: FontSize.body,
-            color: colors.textPrimary,
+            color: colors.textInverse,
+        },
+        payButtonTextDisabled: {
+            color: colors.textSecondary,
         },
         footerSecondary: {
             flexDirection: 'row',

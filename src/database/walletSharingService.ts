@@ -1,5 +1,6 @@
 import { supabase } from "../lib/supabase";
 import { getInitializedDatabase } from "./schema";
+import { runInTransaction } from "./transaction";
 import type { WalletMember } from "./walletQueries";
 import { fetchWalletMembers, removeWalletMember } from "./walletQueries";
 import { v4 as uuidv4 } from "uuid";
@@ -130,7 +131,7 @@ async function upsertLocalWalletMember(member: RemoteWalletMember): Promise<void
 async function replaceLocalWalletMembers(walletId: string, members: RemoteWalletMember[]): Promise<void> {
   const db = await getInitializedDatabase();
 
-  await db.withTransactionAsync(async () => {
+  await runInTransaction(db, async () => {
     await db.runAsync(
       "DELETE FROM wallet_members WHERE wallet_id = ? AND sync_status = 'synced'",
       [walletId],
@@ -163,7 +164,7 @@ async function replaceLocalWalletMembersForWallets(
 
   const db = await getInitializedDatabase();
 
-  await db.withTransactionAsync(async () => {
+  await runInTransaction(db, async () => {
     for (const walletId of walletIds) {
       await db.runAsync(
         "DELETE FROM wallet_members WHERE wallet_id = ? AND sync_status = 'synced'",
@@ -228,12 +229,24 @@ async function upsertLocalTransactions(transactions: RemoteTransaction[]): Promi
 
   const db = await getInitializedDatabase();
 
-  await db.withTransactionAsync(async () => {
+  await runInTransaction(db, async () => {
     for (const transaction of transactions) {
       await db.runAsync(
-        `INSERT OR REPLACE INTO transactions (
+        `INSERT INTO transactions (
           id, type, amount, category, note, date, created_at, updated_at, wallet_id, profile_id, sync_status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')
+        ON CONFLICT(id) DO UPDATE SET
+          type = excluded.type,
+          amount = excluded.amount,
+          category = excluded.category,
+          note = excluded.note,
+          date = excluded.date,
+          created_at = excluded.created_at,
+          updated_at = excluded.updated_at,
+          wallet_id = excluded.wallet_id,
+          profile_id = excluded.profile_id,
+          sync_status = 'synced'
+        WHERE transactions.sync_status = 'synced'`,
         [
           transaction.id,
           transaction.type,
@@ -256,12 +269,23 @@ async function upsertLocalBudgets(budgets: RemoteBudget[]): Promise<void> {
 
   const db = await getInitializedDatabase();
 
-  await db.withTransactionAsync(async () => {
+  await runInTransaction(db, async () => {
     for (const budget of budgets) {
       await db.runAsync(
-        `INSERT OR REPLACE INTO budgets (
+        `INSERT INTO budgets (
           id, category, amount, month, year, created_at, updated_at, wallet_id, profile_id, sync_status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')
+        ON CONFLICT(id) DO UPDATE SET
+          category = excluded.category,
+          amount = excluded.amount,
+          month = excluded.month,
+          year = excluded.year,
+          created_at = excluded.created_at,
+          updated_at = excluded.updated_at,
+          wallet_id = excluded.wallet_id,
+          profile_id = excluded.profile_id,
+          sync_status = 'synced'
+        WHERE budgets.sync_status = 'synced'`,
         [
           budget.id,
           budget.category,
@@ -283,14 +307,34 @@ async function upsertLocalSavingGoals(goals: RemoteSavingGoal[]): Promise<void> 
 
   const db = await getInitializedDatabase();
 
-  await db.withTransactionAsync(async () => {
+  await runInTransaction(db, async () => {
     for (const goal of goals) {
       await db.runAsync(
-        `INSERT OR REPLACE INTO saving_goals (
+        `INSERT INTO saving_goals (
           id, name, target_amount, current_amount, emoji, photo_uri, saving_per_period, period_type,
           color, start_date, estimated_date, is_completed, reminder_enabled, reminder_time,
           created_at, updated_at, wallet_id, profile_id, sync_status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')
+        ON CONFLICT(id) DO UPDATE SET
+          name = excluded.name,
+          target_amount = excluded.target_amount,
+          current_amount = excluded.current_amount,
+          emoji = excluded.emoji,
+          photo_uri = excluded.photo_uri,
+          saving_per_period = excluded.saving_per_period,
+          period_type = excluded.period_type,
+          color = excluded.color,
+          start_date = excluded.start_date,
+          estimated_date = excluded.estimated_date,
+          is_completed = excluded.is_completed,
+          reminder_enabled = excluded.reminder_enabled,
+          reminder_time = excluded.reminder_time,
+          created_at = excluded.created_at,
+          updated_at = excluded.updated_at,
+          wallet_id = excluded.wallet_id,
+          profile_id = excluded.profile_id,
+          sync_status = 'synced'
+        WHERE saving_goals.sync_status = 'synced'`,
         [
           goal.id,
           goal.name,
@@ -321,12 +365,21 @@ async function upsertLocalSavingLogs(logs: RemoteSavingLog[]): Promise<void> {
 
   const db = await getInitializedDatabase();
 
-  await db.withTransactionAsync(async () => {
+  await runInTransaction(db, async () => {
     for (const log of logs) {
       await db.runAsync(
-        `INSERT OR REPLACE INTO saving_logs (
+        `INSERT INTO saving_logs (
           id, goal_id, amount, note, date, created_at, updated_at, sync_status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'synced')`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'synced')
+        ON CONFLICT(id) DO UPDATE SET
+          goal_id = excluded.goal_id,
+          amount = excluded.amount,
+          note = excluded.note,
+          date = excluded.date,
+          created_at = excluded.created_at,
+          updated_at = excluded.updated_at,
+          sync_status = 'synced'
+        WHERE saving_logs.sync_status = 'synced'`,
         [
           log.id,
           log.goal_id,
@@ -385,13 +438,14 @@ async function hydrateSharedWallet(walletId: string): Promise<void> {
     savingLogs = (data ?? []) as RemoteSavingLog[];
   }
 
-  await Promise.all([
-    upsertLocalTransactions((transactionsResult.data ?? []) as RemoteTransaction[]),
-    upsertLocalBudgets((budgetsResult.data ?? []) as RemoteBudget[]),
-    upsertLocalSavingGoals(goals),
-    upsertLocalSavingLogs(savingLogs),
-    replaceLocalWalletMembers(walletId, (membersResult.data ?? []) as RemoteWalletMember[]),
-  ]);
+  const db = await getInitializedDatabase();
+  await runInTransaction(db, async () => {
+    await upsertLocalTransactions((transactionsResult.data ?? []) as RemoteTransaction[]);
+    await upsertLocalBudgets((budgetsResult.data ?? []) as RemoteBudget[]);
+    await upsertLocalSavingGoals(goals);
+    await upsertLocalSavingLogs(savingLogs);
+    await replaceLocalWalletMembers(walletId, (membersResult.data ?? []) as RemoteWalletMember[]);
+  });
 }
 
 export async function fetchWalletMembersForDisplay(walletId: string): Promise<WalletMember[]> {
@@ -447,7 +501,12 @@ export async function syncAccessibleWalletsFromServer(): Promise<void> {
     }
 
     const remoteWallets = (wallets ?? []) as RemoteWallet[];
-    await Promise.all(remoteWallets.map((wallet) => upsertLocalWallet(wallet)));
+    const db = await getInitializedDatabase();
+    await runInTransaction(db, async () => {
+      for (const wallet of remoteWallets) {
+        await upsertLocalWallet(wallet);
+      }
+    });
 
     const walletIds = remoteWallets.map((wallet) => wallet.id);
     if (walletIds.length === 0) {

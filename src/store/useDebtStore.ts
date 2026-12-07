@@ -14,6 +14,7 @@ import {
 } from '../database/debtQueries';
 import { useProfileStore } from './useProfileStore';
 import { useAuthStore } from './useAuthStore';
+import { syncDatabase } from '../database/sync';
 
 interface DebtState {
     debts: Debt[];
@@ -85,6 +86,7 @@ export const useDebtStore = create<DebtState>((set, get) => ({
         const debt = await insertDebt({ ...data, user_id: data.user_id || userId });
         await get().loadDebts();
         await get().loadSummary();
+        syncDatabase().catch(console.error);
         return debt;
     },
 
@@ -92,12 +94,14 @@ export const useDebtStore = create<DebtState>((set, get) => ({
         await updateDebt(id, data);
         await get().loadDebts();
         await get().loadSummary();
+        syncDatabase().catch(console.error);
     },
 
     removeDebt: async (id) => {
         await deleteDebt(id);
         await get().loadDebts();
         await get().loadSummary();
+        syncDatabase().catch(console.error);
     },
 
     addPayment: async (data) => {
@@ -110,6 +114,7 @@ export const useDebtStore = create<DebtState>((set, get) => ({
         }
         await get().loadDebts();
         await get().loadSummary();
+        syncDatabase().catch(console.error);
         return payment;
     },
 
@@ -119,5 +124,6 @@ export const useDebtStore = create<DebtState>((set, get) => ({
         await get().loadPayments(debtId);
         await get().loadDebts();
         await get().loadSummary();
+        syncDatabase().catch(console.error);
     },
 }));

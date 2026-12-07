@@ -32,6 +32,10 @@ export function Input({
     onRightIconPress,
     containerStyle,
     required = false,
+    secureTextEntry,
+    onFocus,
+    onBlur,
+    style,
     ...textInputProps
 }: InputProps) {
     const [focused, setFocused] = useState(false);
@@ -39,7 +43,7 @@ export function Input({
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
 
-    const isPassword = textInputProps.secureTextEntry;
+    const isPassword = Boolean(secureTextEntry);
     const effectiveSecure = isPassword && !isPasswordVisible;
     const inputId = `input-${label.replace(/\s/g, '-').toLowerCase()}`;
 
@@ -73,21 +77,28 @@ export function Input({
                 ) : null}
 
                 <TextInput
-                    style={[
-                        styles.input,
-                        leftIcon ? styles.inputWithLeft : null,
-                        rightIcon || isPassword ? styles.inputWithRight : null,
-                    ]}
                     placeholderTextColor={colors.textDisabled}
-                    onFocus={() => setFocused(true)}
-                    onBlur={() => setFocused(false)}
                     accessibilityLabel={label}
                     accessibilityLabelledBy={inputId}
                     accessibilityHint={hint}
                     accessibilityState={{ disabled: textInputProps.editable === false }}
                     allowFontScaling
-                    secureTextEntry={effectiveSecure}
                     {...textInputProps}
+                    style={[
+                        styles.input,
+                        leftIcon ? styles.inputWithLeft : null,
+                        rightIcon || isPassword ? styles.inputWithRight : null,
+                        style,
+                    ]}
+                    onFocus={(event) => {
+                        setFocused(true);
+                        onFocus?.(event);
+                    }}
+                    onBlur={(event) => {
+                        setFocused(false);
+                        onBlur?.(event);
+                    }}
+                    secureTextEntry={effectiveSecure}
                 />
 
                 {isPassword ? (

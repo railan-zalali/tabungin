@@ -8,17 +8,14 @@
 // Modul ini menyediakan:
 //   - MotionTokens         : turunan dari `constants/theme.ts` (satu sumber)
 //   - Ease                 : padanan `power3.out` dst. (lihat ./ease)
-//   - useMasterTimeline    : padanan `gsap.timeline()` — MOT-1
-//   - useTimelineTransform : per-step style worklet dari langkah timeline
 //   - presets              : enterStack/enterTile/listItemIn/sheetIn/fadeSwap — MOT-2
 //   - useReducedMotion     : setara `gsap.matchMedia({ reduce })` (Setelan ‖ sistem)
 //   - useShake             : helper command-bar (PRD-v2 §9.3 #7)
 //   - useCountUp           : helper angka berubah (PRD-v2 §9.3 #2)
 //   - usePressScale        : umpan balik tekan 0.97
 //
-// `createTimeline` berbasis `setTimeout` SUDAH DIHAPUS (temuan M5, MOT-1):
-// jadwal di thread JS rawan jank, tanpa pause/reverse/seek. Gunakan
-// useMasterTimeline + useTimelineTransform.
+// `masterTimeline` sudah dihapus di v4 (P0-UI-01): layar menggunakan `<Reveal>`
+// dan preset bertoken dari `./presets` agar aman terhadap re-render.
 //
 // Aturan performa (Lampiran B + PRD-v2 §9.5):
 //   - Hanya `transform` dan `opacity` yang dianimasikan
@@ -32,7 +29,7 @@ import {
     withSpring,
     withTiming,
 } from 'react-native-reanimated';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Motion as BaseMotion } from '../constants/theme';
 import { useThemeStore } from '../store/useThemeStore';
 import { Ease } from './ease';
@@ -51,13 +48,6 @@ import {
     type RevealPreset,
     type PresetOptions,
 } from './presets';
-import {
-    useMasterTimeline,
-    useTimelineTransform,
-    type MasterTimeline,
-    type TimelineFromSpec,
-    type TimelineStep,
-} from './masterTimeline';
 
 // Properti lintas-modul diekspor kembali agar pemakai cukup `import from '.../motion'`.
 export {
@@ -74,8 +64,6 @@ export {
     toastOut,
 };
 export type { RevealPreset, PresetOptions };
-export { useMasterTimeline, useTimelineTransform };
-export type { MasterTimeline, TimelineFromSpec, TimelineStep };
 export { Ease } from './ease';
 export type { EaseKey } from './ease';
 
@@ -145,11 +133,11 @@ export function useReducedMotion(): boolean {
 // withSequence() Reanimated menjalankan nilai-nilai ini secara berurutan.
 export function useShake() {
     const offset = useSharedValue(0);
-    const running = useRef(false);
+    const running = useSharedValue(false);
 
     const trigger = () => {
-        if (running.current) return;
-        running.current = true;
+        if (running.value) return;
+        running.value = true;
         offset.value = withSequence(
             withTiming(-8, { duration: 50, easing: Easing.inOut(Easing.quad) }),
             withTiming(8, { duration: 50, easing: Easing.inOut(Easing.quad) }),
@@ -157,8 +145,9 @@ export function useShake() {
             withTiming(6, { duration: 50, easing: Easing.inOut(Easing.quad) }),
             withTiming(-3, { duration: 50, easing: Easing.inOut(Easing.quad) }),
             withTiming(3, { duration: 50, easing: Easing.inOut(Easing.quad) }),
-            withTiming(0, { duration: 50, easing: Easing.inOut(Easing.quad) }, (finished) => {
-                if (finished) running.current = false;
+            withTiming(0, { duration: 50, easing: Easing.inOut(Easing.quad) }, () => {
+                'worklet';
+                running.value = false;
             })
         );
     };
@@ -167,6 +156,7 @@ export function useShake() {
     // shake berikutnya supaya posisi sisa dari shake sebelumnya tidak menambah
     // amplitudo (PRD §9.3 #7: keyframes harus selalu mulai dari 0).
     const reset = () => {
+        running.value = false;
         offset.value = 0;
     };
 
@@ -209,8 +199,6 @@ export const motion = {
     tokens: MotionTokens,
     ease: Ease,
     useReducedMotion,
-    useMasterTimeline,
-    useTimelineTransform,
     useShake,
     useCountUp,
     usePressScale,

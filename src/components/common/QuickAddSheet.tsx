@@ -19,6 +19,7 @@ import {
     View,
 } from 'react-native';
 import Animated from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useReducedMotion } from '../../motion';
 import { sheetIn, fadeSwap } from '../../motion/presets';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -26,13 +27,16 @@ import { Button } from './Button';
 import { BorderRadius, Spacing } from '../../constants/theme';
 import { FontFamily, FontSize } from '../../constants/typography';
 import { useTheme } from '../../store/useThemeStore';
+import { useCategoryStore } from '../../store/useCategoryStore';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useWalletStore } from '../../store/useWalletStore';
 import { useProfileStore } from '../../store/useProfileStore';
+import { normalizeCategoryId, resolveCategoriesForType } from '../../utils/categoryResolver';
 import { formatCurrency, parseRupiah } from '../../utils/currency';
 import { HapticPattern } from '../../utils/hapticPatterns';
 
-const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'] as const;
+const NUMERIC_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
+const MAX_DIGITS = 12;
 
 interface QuickAddSheetProps {
     visible: boolean;
@@ -43,6 +47,7 @@ interface QuickAddSheetProps {
         type?: 'income' | 'expense';
         category?: string;
         note?: string;
+        walletId?: string;
     };
     /** Buka form penuh dengan data yang sama (TX-2). */
     onOpenAdvanced?: (initial: {
@@ -50,6 +55,7 @@ interface QuickAddSheetProps {
         type: 'income' | 'expense';
         category: string;
         note: string;
+        walletId?: string;
     }) => void;
     /**
      * OCR-1 pintu masuk #2: ikon kamera → OcrScan langsung (CMD-6/OCR-1).
@@ -60,71 +66,152 @@ interface QuickAddSheetProps {
 
 export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced, onScanPress }: QuickAddSheetProps) {
     const { colors, hapticEnabled } = useTheme();
+    const insets = useSafeAreaInsets();
     const reducedMotion = useReducedMotion();
 
+    const txStore = useTransactionStore();
+    const addTransaction = txStore.addTransaction;
+    const walletStore = useWalletStore();
+    const wallets = useMemo(
+        () => (Array.isArray(walletStore?.wallets) ? walletStore.wallets : []),
+        [walletStore?.wallets],
+    );
+    const activeWalletId = (walletStore as { activeWalletId?: string })?.activeWalletId;
+    const categoryStore = useCategoryStore();
+    const customCategories = useMemo(
+        () => (Array.isArray(categoryStore?.categories) ? categoryStore.categories : []),
+        [categoryStore?.categories],
+    );
+    const loadCategories = categoryStore?.loadCategories;
+    const activeProfileId = useProfileStore((s) => s.activeProfileId);
+
+    const defaultWalletId = useMemo(
+        () => activeWalletId ?? wallets.find((w) => w.is_default)?.id ?? wallets[0]?.id ?? '',
+        [activeWalletId, wallets],
+    );
+
     const [digits, setDigits] = useState('');
-    const [type, setType] = useState<'income' | 'expense'>('expense');
-    const [category, setCategory] = useState<string>(initial?.category ?? 'Makan & Minum');
+    const [type, setType] = useState<'income' | 'expense'>(initial?.type ?? 'expense');
+    const [category, setCategory] = useState<string>(() => {
+        const initType = initial?.type ?? 'expense';
+        if (initial?.category) {
+            return normalizeCategoryId(initial.category, customCategories, initType);
+        }
+        return resolveCategoriesForType(initType, customCategories)[0]?.id ?? 'food';
+    });
+    const [selectedWalletId, setSelectedWalletId] = useState<string>(() => initial?.walletId ?? defaultWalletId);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
-    const addTransaction = useTransactionStore((s) => s.addTransaction);
-    const loadRecent = useTransactionStore((s) => s.loadRecent);
-    const refreshSummary = useTransactionStore((s) => s.refreshSummary);
-    const wallets = useWalletStore((s) => s.wallets);
-    const activeProfileId = useProfileStore((s) => s.activeProfileId);
+    const quickCategories = useMemo(
+        () => resolveCategoriesForType(type, customCategories),
+        [type, customCategories],
+    );
+
+    // Muat kategori pengguna bila belum dimuat di store.
+    useEffect(() => {
+        if (visible && customCategories.length === 0 && typeof loadCategories === 'function') {
+            loadCategories().catch(() => undefined);
+        }
+    }, [visible, customCategories.length, loadCategories]);
 
     // Reset state tiap kali sheet dibuka, hormati data awal dari command bar.
     useEffect(() => {
         if (!visible) return;
-        setDigits(initial?.amount ? String(Math.round(initial.amount)) : '');
-        setType(initial?.type ?? 'expense');
-        setCategory(initial?.category ?? 'Makan & Minum');
-        setError(null);
-    }, [initial, visible]);
+        const initType = initial?.type ?? 'expense';
+        const resolvedList = resolveCategoriesForType(initType, customCategories);
+        const initialCat = initial?.category
+            ? normalizeCategoryId(initial.category, customCategories, initType)
+            : (resolvedList[0]?.id ?? (initType === 'income' ? 'salary' : 'food'));
 
-    // Kategori umum supaya pencatatan cepat tidak butuh menggulir.
-    const quickCategories = useMemo(
-        () => (type === 'income' ? ['Pemasukan', 'Gaji', 'Bonus'] : ['Makan & Minum', 'Transport', 'Belanja', 'Tagihan']),
-        [type]
-    );
+        setDigits(initial?.amount ? String(Math.round(initial.amount)) : '');
+        setType(initType);
+        setCategory(initialCat);
+        setSelectedWalletId(initial?.walletId ?? defaultWalletId);
+        setError(null);
+    }, [initial, visible, defaultWalletId, customCategories]);
+
+    // Jaga agar kategori selalu cocok dengan tipe aktif (mis. saat berpindah expense ↔ income).
+    useEffect(() => {
+        if (quickCategories.length === 0) return;
+        if (!quickCategories.some((item) => item.id === category)) {
+            setCategory(quickCategories[0].id);
+        }
+    }, [quickCategories, category]);
+
+    // Jaga agar dompet terpilih tetap valid ketika daftar dompet baru dimuat.
+    useEffect(() => {
+        if (!selectedWalletId && defaultWalletId) {
+            setSelectedWalletId(defaultWalletId);
+        }
+    }, [selectedWalletId, defaultWalletId]);
 
     const amount = parseRupiah(digits) || 0;
     const canSave = amount > 0 && !saving;
+
+    const handleTypeChange = useCallback(
+        (nextType: 'income' | 'expense') => {
+            if (nextType === type) return;
+            if (hapticEnabled) HapticPattern.tap();
+            setType(nextType);
+            const nextList = resolveCategoriesForType(nextType, customCategories);
+            setCategory(nextList[0]?.id ?? (nextType === 'income' ? 'other_income' : 'other_expense'));
+        },
+        [type, hapticEnabled, customCategories],
+    );
 
     const pressKey = useCallback(
         (key: string) => {
             if (hapticEnabled) HapticPattern.tap();
             setDigits((prev) => {
-                // Cegah leadingszero yang tidak perlu: "0" hanya boleh jadi awal.
+                if (key === '000') {
+                    // Cegah leading zero berubah menjadi "000" dan jaga batas 12 digit.
+                    if (prev === '' || prev === '0' || prev.length >= MAX_DIGITS) return prev;
+                    return (prev + '000').slice(0, MAX_DIGITS);
+                }
+                if (key === '0' && prev === '') {
+                    return '';
+                }
                 if (prev === '0') return key;
-                if (prev.length >= 12) return prev;
+                if (prev.length >= MAX_DIGITS) return prev;
                 return prev + key;
             });
         },
-        [hapticEnabled]
+        [hapticEnabled],
     );
+
+    const handleBackspace = useCallback(() => {
+        if (hapticEnabled) HapticPattern.tap();
+        setDigits((prev) => prev.slice(0, -1));
+    }, [hapticEnabled]);
+
+    const handleClearDigits = useCallback(() => {
+        if (hapticEnabled) HapticPattern.tap();
+        setDigits('');
+    }, [hapticEnabled]);
 
     const handleSave = useCallback(async () => {
         if (!canSave) return;
-        const walletId = wallets[0]?.id;
+        const walletId = selectedWalletId || defaultWalletId;
         if (!walletId) {
             setError('Buat dompet dulu di Beranda.');
             return;
         }
+        const canonicalCategory = normalizeCategoryId(category, customCategories, type);
+        const categoryName = quickCategories.find((item) => item.id === canonicalCategory)?.name ?? category;
+
         setSaving(true);
         setError(null);
         try {
             await addTransaction({
                 type,
                 amount,
-                category,
-                note: initial?.note ?? category,
+                category: canonicalCategory,
+                note: initial?.note ?? categoryName,
                 date: Date.now(),
                 wallet_id: walletId,
                 profile_id: activeProfileId ?? undefined,
             });
-            await Promise.all([loadRecent(), refreshSummary()]);
             if (hapticEnabled) HapticPattern.success();
             onClose();
         } catch {
@@ -133,19 +220,49 @@ export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced, onSca
             setSaving(false);
         }
     }, [
-        activeProfileId, addTransaction, amount, canSave, category, hapticEnabled,
-        initial?.note, loadRecent, onClose, refreshSummary, type, wallets,
+        activeProfileId,
+        addTransaction,
+        amount,
+        canSave,
+        category,
+        customCategories,
+        defaultWalletId,
+        hapticEnabled,
+        initial?.note,
+        onClose,
+        quickCategories,
+        selectedWalletId,
+        type,
     ]);
 
     const handleAdvanced = useCallback(() => {
-        if (!canSave || !onOpenAdvanced) return;
-        onOpenAdvanced({ amount, type, category, note: initial?.note ?? category });
+        if (!onOpenAdvanced) return;
+        const canonicalCategory = normalizeCategoryId(category, customCategories, type);
+        const walletId = selectedWalletId || defaultWalletId || undefined;
+        onOpenAdvanced({
+            amount,
+            type,
+            category: canonicalCategory,
+            note: initial?.note ?? '',
+            walletId,
+        });
         onClose();
-    }, [amount, canSave, category, initial?.note, onClose, onOpenAdvanced, type]);
+    }, [
+        amount,
+        category,
+        customCategories,
+        defaultWalletId,
+        initial?.note,
+        onClose,
+        onOpenAdvanced,
+        selectedWalletId,
+        type,
+    ]);
 
     // MOT-2: masuk sheet memakai preset bertoken sheetIn() (varian reduced
     // otomatis, tanpa `.springify()` mentah).
     const sheetEntrance = sheetIn({ reduced: reducedMotion });
+    const sheetBottomPadding = Math.max(Spacing.lg, insets.bottom + Spacing.sm);
 
     return (
         <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
@@ -163,7 +280,13 @@ export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced, onSca
                 >
                     <Animated.View
                         entering={sheetEntrance}
-                        style={[styles.sheet, { backgroundColor: colors.surfaceCard }]}
+                        style={[
+                            styles.sheet,
+                            {
+                                backgroundColor: colors.surfaceCard,
+                                paddingBottom: sheetBottomPadding,
+                            },
+                        ]}
                     >
                         {/* Handle */}
                         <View style={[styles.handle, { backgroundColor: colors.borderStrong }]} />
@@ -175,7 +298,7 @@ export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced, onSca
                                 return (
                                     <Pressable
                                         key={value}
-                                        onPress={() => setType(value)}
+                                        onPress={() => handleTypeChange(value)}
                                         accessibilityRole="radio"
                                         accessibilityState={{ selected: active }}
                                         accessibilityLabel={value === 'income' ? 'Pemasukan' : 'Pengeluaran'}
@@ -209,24 +332,74 @@ export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced, onSca
                         <Text
                             style={[styles.amount, { color: amount > 0 ? colors.textPrimary : colors.textDisabled }]}
                             accessibilityLabel={`Nominal ${amount > 0 ? formatCurrency(amount) : 'kosong'}`}
+                            testID="quick-add-amount"
                         >
                             {amount > 0 ? formatCurrency(amount) : 'Rp0'}
                         </Text>
 
-                        {/* Kategori cepat */}
+                        {/* Pemilih dompet ringkas */}
+                        {wallets.length > 0 ? (
+                            <ScrollView
+                                horizontal
+                                showsHorizontalScrollIndicator={false}
+                                contentContainerStyle={styles.pillRow}
+                                accessibilityLabel="Pilih dompet"
+                            >
+                                {wallets.map((wallet) => {
+                                    const active = wallet.id === (selectedWalletId || defaultWalletId);
+                                    return (
+                                        <Pressable
+                                            key={wallet.id}
+                                            onPress={() => {
+                                                if (hapticEnabled) HapticPattern.tap();
+                                                setSelectedWalletId(wallet.id);
+                                            }}
+                                            accessibilityRole="radio"
+                                            accessibilityState={{ selected: active }}
+                                            accessibilityLabel={`Dompet ${wallet.name}`}
+                                            style={[
+                                                styles.walletChip,
+                                                {
+                                                    backgroundColor: active ? colors.primaryBg : colors.surfaceMuted,
+                                                    borderColor: active ? colors.primary : colors.border,
+                                                },
+                                            ]}
+                                        >
+                                            <MaterialCommunityIcons
+                                                name="wallet-outline"
+                                                size={14}
+                                                color={active ? colors.primary : colors.textSecondary}
+                                            />
+                                            <Text
+                                                style={[
+                                                    styles.categoryText,
+                                                    { color: active ? colors.primary : colors.textSecondary },
+                                                ]}
+                                                numberOfLines={1}
+                                            >
+                                                {wallet.name}
+                                            </Text>
+                                        </Pressable>
+                                    );
+                                })}
+                            </ScrollView>
+                        ) : null}
+
+                        {/* Kategori cepat dari store + default */}
                         <ScrollView
                             horizontal
                             showsHorizontalScrollIndicator={false}
-                            contentContainerStyle={styles.categoryRow}
+                            contentContainerStyle={styles.pillRow}
                         >
                             {quickCategories.map((item) => {
-                                const active = item === category;
+                                const active = item.id === category;
                                 return (
                                     <Pressable
-                                        key={item}
-                                        onPress={() => setCategory(item)}
+                                        key={item.id}
+                                        onPress={() => setCategory(item.id)}
                                         accessibilityRole="radio"
                                         accessibilityState={{ selected: active }}
+                                        accessibilityLabel={`Kategori ${item.name}`}
                                         style={[
                                             styles.categoryChip,
                                             {
@@ -241,7 +414,7 @@ export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced, onSca
                                                 { color: active ? colors.primary : colors.textSecondary },
                                             ]}
                                         >
-                                            {item}
+                                            {item.name}
                                         </Text>
                                     </Pressable>
                                 );
@@ -258,9 +431,9 @@ export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced, onSca
                             </Animated.Text>
                         ) : null}
 
-                        {/* Keypad */}
+                        {/* Keypad 4×3 standar: 1-9, lalu [000][0][⌫] */}
                         <View style={styles.keypad}>
-                            {KEYS.map((key) => (
+                            {NUMERIC_KEYS.map((key) => (
                                 <Pressable
                                     key={key}
                                     onPress={() => pressKey(key)}
@@ -276,11 +449,39 @@ export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced, onSca
                             ))}
 
                             <Pressable
-                                onPress={() => setDigits('')}
+                                onPress={() => pressKey('000')}
+                                accessibilityRole="button"
+                                accessibilityLabel="Tambah tiga nol"
+                                style={({ pressed }) => [
+                                    styles.key,
+                                    { backgroundColor: pressed ? colors.surfaceMuted : 'transparent' },
+                                ]}
+                            >
+                                <Text style={[styles.keyText, { color: colors.textSecondary }]}>000</Text>
+                            </Pressable>
+                            <Pressable
+                                onPress={() => pressKey('0')}
+                                accessibilityRole="button"
+                                accessibilityLabel="Angka 0"
+                                style={({ pressed }) => [
+                                    styles.key,
+                                    { backgroundColor: pressed ? colors.surfaceMuted : 'transparent' },
+                                ]}
+                            >
+                                <Text style={[styles.keyText, { color: colors.textPrimary }]}>0</Text>
+                            </Pressable>
+                            <Pressable
+                                onPress={handleBackspace}
+                                onLongPress={handleClearDigits}
                                 disabled={digits.length === 0}
                                 accessibilityRole="button"
-                                accessibilityLabel="Hapus nominal"
-                                style={styles.key}
+                                accessibilityLabel="Hapus satu digit"
+                                accessibilityHint="Ketuk untuk hapus satu angka, tahan untuk hapus semua"
+                                testID="quick-add-backspace"
+                                style={({ pressed }) => [
+                                    styles.key,
+                                    { backgroundColor: pressed ? colors.surfaceMuted : 'transparent' },
+                                ]}
                             >
                                 <MaterialCommunityIcons
                                     name="backspace-outline"
@@ -288,44 +489,46 @@ export function QuickAddSheet({ visible, onClose, initial, onOpenAdvanced, onSca
                                     color={digits.length ? colors.textSecondary : colors.textDisabled}
                                 />
                             </Pressable>
-                            <Pressable
-                                onPress={() => pressKey('000')}
-                                accessibilityRole="button"
-                                accessibilityLabel="Tambah tiga nol"
-                                style={styles.key}
-                            >
-                                <Text style={[styles.keyText, { color: colors.textSecondary }]}>000</Text>
-                            </Pressable>
                         </View>
 
-                        {/* Aksi */}
+                        {/* Aksi — muat nyaman di layar 360dp */}
                         <View style={styles.actions}>
                             {onScanPress ? (
-                                <Button
-                                    variant="ghost"
-                                    label="Scan struk"
-                                    accessibilityHint="Buka kamera untuk scan struk ke transaksi"
+                                <Pressable
                                     onPress={onScanPress}
-                                    icon={
-                                        <MaterialCommunityIcons
-                                            name="camera-outline"
-                                            size={18}
-                                            color={colors.primary}
-                                        />
-                                    }
-                                />
+                                    accessibilityRole="button"
+                                    accessibilityLabel="Scan struk"
+                                    accessibilityHint="Buka kamera untuk scan struk ke transaksi"
+                                    testID="quick-add-scan-btn"
+                                    style={[
+                                        styles.scanIconBtn,
+                                        {
+                                            backgroundColor: colors.primaryBg,
+                                            borderColor: colors.border,
+                                        },
+                                    ]}
+                                >
+                                    <MaterialCommunityIcons
+                                        name="camera-outline"
+                                        size={20}
+                                        color={colors.primary}
+                                    />
+                                </Pressable>
                             ) : null}
                             <Button
                                 variant="ghost"
+                                size="sm"
                                 label="Lanjutan"
                                 onPress={handleAdvanced}
-                                disabled={!canSave || !onOpenAdvanced}
+                                disabled={!onOpenAdvanced}
+                                style={styles.advancedBtn}
                             />
                             <Button
                                 label="Simpan"
                                 onPress={handleSave}
                                 disabled={!canSave}
                                 loading={saving}
+                                style={styles.saveBtn}
                             />
                         </View>
                     </Animated.View>
@@ -348,8 +551,7 @@ const styles = StyleSheet.create({
         borderTopRightRadius: BorderRadius['4xl'],
         paddingHorizontal: Spacing.base,
         paddingTop: Spacing.sm,
-        paddingBottom: Spacing.lg,
-        gap: Spacing.md,
+        gap: Spacing.sm,
     },
     handle: {
         alignSelf: 'center',
@@ -383,9 +585,20 @@ const styles = StyleSheet.create({
         textAlign: 'center',
         fontVariant: ['tabular-nums'],
     },
-    categoryRow: {
+    pillRow: {
         gap: Spacing.sm,
         paddingVertical: 2,
+    },
+    walletChip: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 5,
+        paddingHorizontal: Spacing.md,
+        paddingVertical: 6,
+        borderRadius: BorderRadius.full,
+        borderWidth: 1,
+        minHeight: 34,
+        maxWidth: 160,
     },
     categoryChip: {
         paddingHorizontal: Spacing.md,
@@ -413,6 +626,7 @@ const styles = StyleSheet.create({
         minHeight: 52,
         alignItems: 'center',
         justifyContent: 'center',
+        borderRadius: BorderRadius.lg,
     },
     keyText: {
         fontFamily: FontFamily.heading,
@@ -422,5 +636,21 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         gap: Spacing.sm,
         alignItems: 'center',
+    },
+    scanIconBtn: {
+        width: 48,
+        height: 48,
+        borderRadius: BorderRadius['2xl'],
+        borderWidth: 1,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    advancedBtn: {
+        minHeight: 48,
+        paddingHorizontal: Spacing.md,
+    },
+    saveBtn: {
+        flex: 1,
+        minHeight: 48,
     },
 });

@@ -12,9 +12,12 @@
 //   - Reduced-motion: shake diganti perubahan border (diurus di CommandBar)
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { parseCommand, buildHint, type ParseResult } from '../utils/commandParser';
+import { normalizeCategoryId } from '../utils/categoryResolver';
 import { showToast } from '../components/common/Toast';
 import { useTransactionStore } from '../store/useTransactionStore';
 import { useWalletStore } from '../store/useWalletStore';
+import { useBudgetStore } from '../store/useBudgetStore';
+import { useCategoryStore } from '../store/useCategoryStore';
 import { useProfileStore } from '../store/useProfileStore';
 import { useThemeStore } from '../store/useThemeStore';
 import { formatCurrency } from '../utils/currency';
@@ -42,6 +45,8 @@ const SAVED_FLASH_MS = 2000;
 const UNDO_TOAST_MS = 5000;
 /** Hint sukses setelah simpan (CMD-5). */
 const SAVED_HINT = 'Tersimpan. Lihat di Transaksi Terbaru di atas.';
+/** Hint saat pengguna belum memiliki dompet aktif. */
+const NO_WALLET_HINT = 'Buat dompet dulu di menu Dompet';
 /** Contoh saran ketuk-untuk-isi (CMD-4, aktif lewat useCommandSuggestions). */
 export const COMMAND_EXAMPLES = ['28rb kopi', '+2jt gaji', '15rb parkir'] as const;
 
@@ -54,6 +59,7 @@ export function useCommandBar(walletId?: string): UseCommandBarResult {
     const [preview, setPreview] = useState<ParseResult | null>(null);
     const [shake, setShake] = useState(false);
     const [savedFlash, setSavedFlash] = useState(false);
+    const [walletMissingHint, setWalletMissingHint] = useState<string | null>(null);
     const [isEnabled, setIsEnabled] = useState(true);
     const [categoryOverride, setCategoryOverrideState] = useState<string | null>(null);
 
@@ -72,6 +78,12 @@ export function useCommandBar(walletId?: string): UseCommandBarResult {
     // Dompet aktif: pertama pada daftar (urutan dari store = urutan dibuat).
     // Store belum punya `activeWalletId`; walletId dari prop lebih diprioritaskan.
     const fallbackWalletId = wallets[0]?.id ?? '';
+
+    useEffect(() => {
+        if (walletId || fallbackWalletId) {
+            setWalletMissingHint(null);
+        }
+    }, [walletId, fallbackWalletId]);
 
     // Sinkronkan preferensi show command bar dari tema.
     useEffect(() => {
@@ -120,30 +132,42 @@ export function useCommandBar(walletId?: string): UseCommandBarResult {
 
         const targetWalletId = walletId ?? fallbackWalletId;
         if (!targetWalletId) {
-            // Tidak ada dompet aktif — anggap gagal, biarkan UI menampilkan
-            // banner "Pilih dompet dulu".
+            // Tidak ada dompet aktif — tampilkan pesan jelas agar pengguna tahu apa yang perlu dilakukan.
+            setWalletMissingHint(NO_WALLET_HINT);
             triggerShake();
             return false;
         }
 
         // CMD-3: kategori chip menimpa hasil parser.
+        // P1-DOM-02: simpan ID kategori kanonis, tetap tampilkan label terbaca di toast/preview.
         const effectiveCategory = categoryOverride ?? parsed.category;
+        const canonicalCategory = normalizeCategoryId(
+            effectiveCategory,
+            useCategoryStore.getState().categories,
+            parsed.type,
+        );
 
         try {
             const saved = await addTransaction({
                 type: parsed.type,
                 amount: parsed.amount,
-                category: effectiveCategory,
+                category: canonicalCategory,
                 note: parsed.description,
                 date: Date.now(),
                 wallet_id: targetWalletId,
                 profile_id: activeProfileId ?? undefined,
             });
-            // Refresh ringkasan agar Beranda ikut berubah.
-            await Promise.all([loadRecent(), refreshSummary()]);
+            // Refresh ringkasan, dompet, dan anggaran secara best-effort agar seluruh tab sinkron.
+            await Promise.all([
+                loadRecent(),
+                refreshSummary(),
+                Promise.resolve(useWalletStore.getState().loadWallets?.()).catch(() => undefined),
+                Promise.resolve(useBudgetStore.getState().loadBudgets?.()).catch(() => undefined),
+            ]);
             setValue('');
             setPreview(null);
             setCategoryOverrideState(null);
+            setWalletMissingHint(null);
             // CMD-2: toast undo 5 detik. Undo = hapus transaksi yang baru
             // saja dibuat; saldo wallet pulih lewat deleteTransaction.
             showToast({
@@ -180,6 +204,7 @@ export function useCommandBar(walletId?: string): UseCommandBarResult {
         setValue('');
         setPreview(null);
         setCategoryOverrideState(null);
+        setWalletMissingHint(null);
     }, []);
 
     // Mengetik lagi setelah simpan harus segera menutup hint sukses, kalau tidak
@@ -187,12 +212,14 @@ export function useCommandBar(walletId?: string): UseCommandBarResult {
     const updateValue = useCallback((next: string) => {
         if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
         setSavedFlash(false);
+        setWalletMissingHint(null);
         if (!next.trim()) setCategoryOverrideState(null);
         setValue(next);
     }, []);
 
     const hint = useMemo(() => {
         if (savedFlash) return SAVED_HINT;
+        if (walletMissingHint) return walletMissingHint;
         const base = buildHint(preview, value);
         // CMD-3: override tampil pada hint agar pengguna melihat kategori
         // final sebelum Enter.
@@ -200,7 +227,7 @@ export function useCommandBar(walletId?: string): UseCommandBarResult {
             return base.replace(`· ${preview.category} ·`, `· ${categoryOverride} ·`);
         }
         return base;
-    }, [preview, savedFlash, value, categoryOverride]);
+    }, [preview, savedFlash, walletMissingHint, value, categoryOverride]);
 
     return {
         value,

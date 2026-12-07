@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshControl, SectionList, StyleSheet, Text, View } from 'react-native';
+import { RefreshControl, SectionList, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useNavigation } from '@react-navigation/native';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { BorderRadius } from '../../constants/theme';
 import { FontFamily, FontSize } from '../../constants/typography';
 import { useScreenLayout } from '../../hooks/useScreenLayout';
@@ -23,6 +23,13 @@ import { TransactionItem } from '../../components/transaction/TransactionItem';
 
 type FilterType = 'all' | 'income' | 'expense';
 type PeriodType = 'today' | 'week' | 'month' | 'all';
+
+const PERIOD_LABELS: Record<PeriodType, string> = {
+    today: 'Hari ini',
+    week: 'Minggu ini',
+    month: 'Bulan ini',
+    all: 'Semua',
+};
 
 export function TransactionListScreen() {
     const navigation = useNavigation<TransactionNavigationProp<'TransactionList'>>();
@@ -48,21 +55,30 @@ export function TransactionListScreen() {
     const [filterType, setFilterType] = useState<FilterType>('all');
     const [filterPeriod, setFilterPeriod] = useState<PeriodType>('month');
     const [search, setSearch] = useState('');
+    const [debouncedSearch, setDebouncedSearch] = useState('');
     const [refreshing, setRefreshing] = useState(false);
+
+    useEffect(() => {
+        if (!search) {
+            setDebouncedSearch('');
+            return;
+        }
+        const timeout = setTimeout(() => {
+            setDebouncedSearch(search);
+        }, 350);
+        return () => clearTimeout(timeout);
+    }, [search]);
 
     const load = useCallback(() => {
         return loadTransactions({
             type: filterType === 'all' ? 'all' : filterType,
             period: filterPeriod === 'all' ? undefined : (filterPeriod as any),
-            searchQuery: search || undefined,
+            searchQuery: debouncedSearch || undefined,
         });
-    }, [filterPeriod, filterType, loadTransactions, search]);
+    }, [debouncedSearch, filterPeriod, filterType, loadTransactions]);
 
     useEffect(() => {
-        const timeout = setTimeout(() => {
-            load();
-        }, 350);
-        return () => clearTimeout(timeout);
+        load();
     }, [load]);
 
     useEffect(() => {
@@ -108,13 +124,27 @@ export function TransactionListScreen() {
             <AppScreenHeader
                 title="Transaksi"
                 subtitle="Cari, saring, dan baca perubahan arus uang dengan lebih cepat."
-                showBack
-                onBackPress={() => navigation.goBack()}
-                rightAction={{
-                    icon: 'plus',
-                    label: 'Tambah transaksi',
-                    onPress: () => navigation.navigate('AddTransaction'),
-                }}
+                rightSlot={
+                    <View style={styles.headerActions}>
+                        <TouchableOpacity
+                            style={styles.recurringAction}
+                            onPress={() => navigation.navigate('RecurringTransaction')}
+                            accessibilityRole="button"
+                            accessibilityLabel="Berulang"
+                        >
+                            <MaterialCommunityIcons name="repeat" size={18} color={colors.primary} />
+                            <Text style={styles.recurringActionLabel}>Berulang</Text>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                            style={styles.addAction}
+                            onPress={() => navigation.navigate('AddTransaction')}
+                            accessibilityRole="button"
+                            accessibilityLabel="Tambah transaksi"
+                        >
+                            <MaterialCommunityIcons name="plus" size={20} color={colors.primary} />
+                        </TouchableOpacity>
+                    </View>
+                }
                 variant="transparent"
             />
 
@@ -152,13 +182,14 @@ export function TransactionListScreen() {
                     <View style={styles.summaryItem}>
                         <Text style={styles.summaryLabel}>Net</Text>
                         <Text style={[styles.summaryValue, { color: netAmount >= 0 ? colors.success : colors.danger }]}>
+                            {netAmount > 0 ? '+' : netAmount < 0 ? '-' : ''}
                             {formatCurrency(Math.abs(netAmount))}
                         </Text>
                     </View>
                     <View style={styles.summaryDivider} />
                     <View style={styles.summaryItem}>
-                        <Text style={styles.summaryLabel}>Mode</Text>
-                        <Text style={styles.summaryValue}>{filterPeriod === 'all' ? 'Semua' : filterPeriod}</Text>
+                        <Text style={styles.summaryLabel}>Periode</Text>
+                        <Text style={styles.summaryValue}>{PERIOD_LABELS[filterPeriod]}</Text>
                     </View>
                 </View>
 
@@ -236,6 +267,37 @@ export function TransactionListScreen() {
 
 const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     StyleSheet.create({
+        headerActions: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+        },
+        recurringAction: {
+            height: 44,
+            paddingHorizontal: 12,
+            borderRadius: BorderRadius.xl,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            backgroundColor: colors.primaryBg,
+            borderWidth: 1,
+            borderColor: colors.focusRing,
+        },
+        recurringActionLabel: {
+            fontFamily: FontFamily.bodyBold,
+            fontSize: FontSize.caption,
+            color: colors.primary,
+        },
+        addAction: {
+            width: 44,
+            height: 44,
+            borderRadius: BorderRadius.xl,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: colors.primaryBg,
+            borderWidth: 1,
+            borderColor: colors.focusRing,
+        },
         content: {
             flex: 1,
             paddingHorizontal: 20,

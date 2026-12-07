@@ -1,17 +1,26 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+    ActivityIndicator,
+    Alert,
+    RefreshControl,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TouchableOpacity,
+    View,
+} from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import * as Print from 'expo-print';
-import * as Sharing from 'expo-sharing';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { BorderRadius } from '../../constants/theme';
-import { FontFamily, FontSize, Typography } from '../../constants/typography';
+import { FontFamily, FontSize } from '../../constants/typography';
 import type { CategorySummary, MonthlySummary } from '../../types/transaction';
 import type { ReportNavigationProp } from '../../types/navigation';
 import { formatCurrency } from '../../utils/currency';
 import { resolveCategoryByKey } from '../../utils/categoryResolver';
+import { exportReportPDF } from '../../utils/exportData';
 import { useScreenLayout } from '../../hooks/useScreenLayout';
 import { useInsights } from '../../hooks/useInsights';
+import { useAuthStore } from '../../store/useAuthStore';
 import { useCategoryStore } from '../../store/useCategoryStore';
 import { useTheme } from '../../store/useThemeStore';
 import { useTransactionStore } from '../../store/useTransactionStore';
@@ -24,29 +33,33 @@ import { SectionHeader } from '../../components/common/SectionHeader';
 import { SegmentedControl } from '../../components/common/SegmentedControl';
 import { EmptyState } from '../../components/common/EmptyState';
 import { Reveal } from '../../components/common/Reveal';
-import { enterStack, useReducedMotion } from '../../motion';
 
 type PeriodFilter = 'month' | '3months' | '6months' | 'year';
 
+const PERIOD_LABELS: Record<PeriodFilter, string> = {
+    month: 'Bulan Ini',
+    '3months': '3 Bulan',
+    '6months': '6 Bulan',
+    year: '1 Tahun',
+};
+
 const PERIOD_OPTIONS: Array<{ id: PeriodFilter; label: string }> = [
-    { id: 'month', label: 'Bulan ini' },
-    { id: '3months', label: '3 bulan' },
-    { id: '6months', label: '6 bulan' },
-    { id: 'year', label: 'Tahun ini' },
+    { id: 'month', label: PERIOD_LABELS.month },
+    { id: '3months', label: PERIOD_LABELS['3months'] },
+    { id: '6months', label: PERIOD_LABELS['6months'] },
+    { id: 'year', label: PERIOD_LABELS.year },
 ];
+
 const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agt', 'Sep', 'Okt', 'Nov', 'Des'];
 
 function getPeriodDates(period: PeriodFilter) {
     const now = new Date();
     const end = now.getTime();
-    const start = new Date();
+    const start = new Date(now.getTime());
     if (period === 'month') start.setDate(1);
     else if (period === '3months') start.setMonth(start.getMonth() - 3);
     else if (period === '6months') start.setMonth(start.getMonth() - 6);
-    else {
-        start.setMonth(0);
-        start.setDate(1);
-    }
+    else start.setFullYear(start.getFullYear() - 1);
     start.setHours(0, 0, 0, 0);
     return { start: start.getTime(), end };
 }
@@ -57,57 +70,22 @@ function getPeriodDates(period: PeriodFilter) {
 const REPORT_BORDER = '#D8DEE6';
 const REPORT_TEXT = '#111827';
 
-function generateHTMLReport(
-    expenseCategories: CategorySummary[],
-    incomeCategories: CategorySummary[],
-    totalIncome: number,
-    totalExpense: number,
-    period: PeriodFilter,
-) {
-    const headerCell = `text-align:left; border-bottom:1px solid ${REPORT_BORDER}; padding:8px;`;
-    const rows = expenseCategories
-        .map((item) => `<tr><td>${item.category}</td><td>Pengeluaran</td><td>${formatCurrency(item.total)}</td></tr>`)
-        .concat(incomeCategories.map((item) => `<tr><td>${item.category}</td><td>Pemasukan</td><td>${formatCurrency(item.total)}</td></tr>`))
-        .join('');
-
-    return `
-        <html>
-            <body style="font-family: Arial, sans-serif; padding: 24px; color: ${REPORT_TEXT};">
-                <h1>Laporan Tabungin</h1>
-                <p>Periode: ${period}</p>
-                <p>Total pemasukan: ${formatCurrency(totalIncome)}</p>
-                <p>Total pengeluaran: ${formatCurrency(totalExpense)}</p>
-                <p>Selisih: ${formatCurrency(totalIncome - totalExpense)}</p>
-                <table style="width:100%; border-collapse: collapse; margin-top: 24px;">
-                    <thead>
-                        <tr>
-                            <th style="${headerCell}">Kategori</th>
-                            <th style="${headerCell}">Tipe</th>
-                            <th style="${headerCell}">Nominal</th>
-                        </tr>
-                    </thead>
-                    <tbody>${rows}</tbody>
-                </table>
-            </body>
-        </html>
-    `;
-}
-
 export function ReportScreen() {
     const { colors } = useTheme();
     const { contentBottomSpacing } = useScreenLayout();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
-    const reducedMotion = useReducedMotion();
     const navigation = useNavigation<ReportNavigationProp>();
     const { getCategorySummary, getMonthlyData } = useTransactionStore();
     const { categories, loadCategories } = useCategoryStore();
+    const userName = useAuthStore((state) => state.user?.name);
     const [period, setPeriod] = useState<PeriodFilter>('month');
     const [expenseCategories, setExpenseCategories] = useState<CategorySummary[]>([]);
     const [incomeCategories, setIncomeCategories] = useState<CategorySummary[]>([]);
     const [monthlyData, setMonthlyData] = useState<MonthlySummary[]>([]);
     const [isLoading, setIsLoading] = useState(true);
+    const [isRefreshing, setIsRefreshing] = useState(false);
     const [isExporting, setIsExporting] = useState(false);
-    const { insights, isLoading: insightLoading } = useInsights();
+    const { insights, isLoading: insightLoading, refresh: refreshInsights } = useInsights();
 
     useEffect(() => {
         if (categories.length === 0) {
@@ -115,9 +93,11 @@ export function ReportScreen() {
         }
     }, [categories.length, loadCategories]);
 
-    useEffect(() => {
-        const loadData = async () => {
-            setIsLoading(true);
+    const loadReportData = useCallback(
+        async (showLoadingState = true) => {
+            if (showLoadingState) {
+                setIsLoading(true);
+            }
             try {
                 const { start, end } = getPeriodDates(period);
                 const [expense, income, monthly] = await Promise.all([
@@ -128,27 +108,61 @@ export function ReportScreen() {
                 setExpenseCategories(expense);
                 setIncomeCategories(income);
                 setMonthlyData(monthly);
+            } catch (error) {
+                console.error('Failed to load report data:', error);
             } finally {
-                setIsLoading(false);
+                if (showLoadingState) {
+                    setIsLoading(false);
+                }
             }
-        };
+        },
+        [getCategorySummary, getMonthlyData, period],
+    );
 
-        loadData();
-    }, [getCategorySummary, getMonthlyData, period]);
+    useEffect(() => {
+        loadReportData(true);
+    }, [loadReportData]);
+
+    const handleRefresh = useCallback(async () => {
+        setIsRefreshing(true);
+        try {
+            await Promise.all([loadReportData(false), refreshInsights()]);
+        } finally {
+            setIsRefreshing(false);
+        }
+    }, [loadReportData, refreshInsights]);
 
     const totalIncome = useMemo(() => incomeCategories.reduce((sum, item) => sum + item.total, 0), [incomeCategories]);
     const totalExpense = useMemo(() => expenseCategories.reduce((sum, item) => sum + item.total, 0), [expenseCategories]);
     const netBalance = totalIncome - totalExpense;
+    const formattedNetBalance =
+        netBalance > 0
+            ? `+${formatCurrency(netBalance)}`
+            : netBalance < 0
+              ? `-${formatCurrency(Math.abs(netBalance))}`
+              : formatCurrency(0);
     const maxMonthly = Math.max(...monthlyData.map((item) => Math.max(item.totalIncome, item.totalExpense)), 1);
 
     const handleExportPDF = async () => {
+        if (isExporting) return;
         setIsExporting(true);
         try {
-            const html = generateHTMLReport(expenseCategories, incomeCategories, totalIncome, totalExpense, period);
-            const { uri } = await Print.printToFileAsync({ html });
-            if (await Sharing.isAvailableAsync()) {
-                await Sharing.shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'Ekspor laporan Tabungin' });
-            }
+            await exportReportPDF({
+                expenseCategories,
+                incomeCategories,
+                totalIncome,
+                totalExpense,
+                periodLabel: PERIOD_LABELS[period],
+                userName,
+                resolveCategoryName: (key) => resolveCategoryByKey(key, categories)?.name ?? key,
+                colors: {
+                    border: REPORT_BORDER,
+                    text: REPORT_TEXT,
+                },
+            });
+        } catch (error) {
+            console.error('Failed to export report PDF:', error);
+            Alert.alert('Gagal Mengekspor', 'Laporan PDF gagal dibuat. Silakan coba lagi.');
         } finally {
             setIsExporting(false);
         }
@@ -181,139 +195,166 @@ export function ReportScreen() {
             <ScrollView
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={[styles.content, { paddingBottom: contentBottomSpacing }]}
+                refreshControl={
+                    <RefreshControl
+                        refreshing={isRefreshing}
+                        onRefresh={handleRefresh}
+                        tintColor={colors.primary}
+                        colors={[colors.primary]}
+                    />
+                }
             >
                 <Reveal index={0} preset="enterStack">
-                <HeroSummaryCard
-                    eyebrow="Snapshot Periode"
-                    title="Selisih kas pada periode terpilih"
-                    value={formatCurrency(Math.abs(netBalance))}
-                    description={netBalance >= 0 ? 'Kondisi masih surplus pada rentang waktu yang sedang dibaca.' : 'Pengeluaran lebih tinggi dari pemasukan pada periode ini.'}
-                    icon="chart-areaspline"
-                    badges={
-                        <>
-                            <ContextBadge icon="arrow-up-circle-outline" label={formatCurrency(totalIncome)} inverse />
-                            <ContextBadge icon="arrow-down-circle-outline" label={formatCurrency(totalExpense)} inverse />
-                        </>
-                    }
-                    tone={netBalance >= 0 ? 'primary' : 'warning'}
-                />
+                    <HeroSummaryCard
+                        eyebrow={`Snapshot · ${PERIOD_LABELS[period]}`}
+                        title="Selisih kas pada periode terpilih"
+                        value={formattedNetBalance}
+                        description={
+                            netBalance >= 0
+                                ? 'Kondisi masih surplus pada rentang waktu yang sedang dibaca.'
+                                : 'Pengeluaran lebih tinggi dari pemasukan pada periode ini.'
+                        }
+                        icon="chart-areaspline"
+                        badges={
+                            <>
+                                <ContextBadge icon="arrow-down-bold" label={formatCurrency(totalIncome)} inverse />
+                                <ContextBadge icon="arrow-up-bold" label={formatCurrency(totalExpense)} inverse />
+                            </>
+                        }
+                        tone={netBalance >= 0 ? 'primary' : 'warning'}
+                    />
                 </Reveal>
 
                 <Reveal index={1} preset="enterStack">
-                <View style={styles.periodCard}>
-                    <SectionHeader
-                        title="Pilih periode"
-                        subtitle="Ubah horizon waktu supaya snapshot dan insight tetap relevan."
-                    />
-                    <SegmentedControl
-                        value={period}
-                        onChange={setPeriod}
-                        scrollable
-                        options={PERIOD_OPTIONS}
-                    />
-                </View>
+                    <View style={styles.periodCard}>
+                        <SectionHeader
+                            title="Pilih periode"
+                            subtitle="Ubah horizon waktu supaya snapshot dan insight tetap relevan."
+                        />
+                        <SegmentedControl
+                            value={period}
+                            onChange={setPeriod}
+                            scrollable
+                            options={PERIOD_OPTIONS}
+                        />
+                    </View>
                 </Reveal>
 
                 <Reveal index={2} preset="enterStack">
-                <View style={styles.insightList}>
-                    <SectionHeader
-                        title="Detail insight"
-                        subtitle="Dibaca dari pola transaksi 6 bulan terakhir, bukan hanya periode yang dipilih di atas."
-                        actionLabel="Buka layar detail"
-                        onAction={() => navigation.navigate('InsightDetail')}
-                    />
+                    <View style={styles.insightList}>
+                        <SectionHeader
+                            title="Detail insight"
+                            subtitle="Dibaca dari pola transaksi 6 bulan terakhir, bukan hanya periode yang dipilih di atas."
+                            actionLabel="Buka layar detail"
+                            onAction={() => navigation.navigate('InsightDetail')}
+                        />
 
-                    {insightLoading ? (
-                        <EmptyState
-                            icon="lightbulb-on-outline"
-                            title="Menyiapkan insight"
-                            description="Sedang membaca pola pengeluaran, tabungan, dan transaksi tak lazim."
-                            compact
-                        />
-                    ) : insights.length === 0 ? (
-                        <EmptyState
-                            icon="lightbulb-on-outline"
-                            title="Belum ada insight"
-                            description="Tambahkan transaksi dulu supaya pola pengeluaran dan perkiraan bulan depan mulai terbentuk."
-                            compact
-                        />
-                    ) : (
-                        insights.map((insight) => <InsightCard key={insight.id} insight={insight} />)
-                    )}
-                </View>
+                        {insightLoading ? (
+                            <EmptyState
+                                icon="lightbulb-on-outline"
+                                title="Menyiapkan insight"
+                                description="Sedang membaca pola pengeluaran, tabungan, dan transaksi tak lazim."
+                                compact
+                            />
+                        ) : insights.length === 0 ? (
+                            <EmptyState
+                                icon="lightbulb-on-outline"
+                                title="Belum ada insight"
+                                description="Tambahkan transaksi dulu supaya pola pengeluaran dan perkiraan bulan depan mulai terbentuk."
+                                compact
+                            />
+                        ) : (
+                            insights.map((insight) => <InsightCard key={insight.id} insight={insight} />)
+                        )}
+                    </View>
                 </Reveal>
 
                 <Reveal index={3} preset="enterStack">
-                {isLoading ? (
-                    <EmptyState icon="chart-box-outline" title="Menyiapkan laporan" description="Sedang memuat snapshot dan breakdown kategori." compact />
-                ) : expenseCategories.length === 0 && incomeCategories.length === 0 ? (
-                    <EmptyState
-                        icon="chart-box-outline"
-                        title="Belum ada data laporan"
-                        description="Tambahkan transaksi dulu agar snapshot dan insight mulai terbentuk."
-                    />
-                ) : (
-                    <>
-                        <View style={styles.panel}>
-                            <SectionHeader
-                                title="Breakdown kategori"
-                                subtitle="Kategori dengan dampak terbesar pada periode yang sedang dibaca."
-                            />
-                            {expenseCategories.slice(0, 5).map((item) => (
-                                <View key={`expense-${item.category}`} style={styles.categoryRow}>
-                                    <View style={styles.categoryCopy}>
-                                        <Text style={styles.categoryTitle}>{resolveCategoryByKey(item.category, categories)?.name ?? item.category}</Text>
-                                        <Text style={styles.categoryMeta}>Pengeluaran</Text>
-                                    </View>
-                                    <Text style={[styles.categoryAmount, { color: colors.danger }]}>{formatCurrency(item.total)}</Text>
-                                </View>
-                            ))}
-                            {incomeCategories.slice(0, 3).map((item) => (
-                                <View key={`income-${item.category}`} style={styles.categoryRow}>
-                                    <View style={styles.categoryCopy}>
-                                        <Text style={styles.categoryTitle}>{resolveCategoryByKey(item.category, categories)?.name ?? item.category}</Text>
-                                        <Text style={styles.categoryMeta}>Pemasukan</Text>
-                                    </View>
-                                    <Text style={[styles.categoryAmount, { color: colors.success }]}>{formatCurrency(item.total)}</Text>
-                                </View>
-                            ))}
-                        </View>
-
-                        <View style={styles.panel}>
-                            <SectionHeader
-                                title="Tren bulanan"
-                                subtitle="Perbandingan cepat pemasukan dan pengeluaran beberapa bulan terakhir."
-                            />
-                            <View style={styles.chartRow}>
-                                {monthlyData.slice(-6).map((month, index) => (
-                                    <View key={`${month.month}-${index}`} style={styles.chartGroup}>
-                                        <View style={styles.barPair}>
-                                            <View
-                                                style={[
-                                                    styles.chartBar,
-                                                    {
-                                                        height: Math.max((month.totalIncome / maxMonthly) * 110, 6),
-                                                        backgroundColor: colors.success,
-                                                    },
-                                                ]}
-                                            />
-                                            <View
-                                                style={[
-                                                    styles.chartBar,
-                                                    {
-                                                        height: Math.max((month.totalExpense / maxMonthly) * 110, 6),
-                                                        backgroundColor: colors.danger,
-                                                    },
-                                                ]}
-                                            />
+                    {isLoading ? (
+                        <EmptyState
+                            icon="chart-box-outline"
+                            title="Menyiapkan laporan"
+                            description="Sedang memuat snapshot dan breakdown kategori."
+                            compact
+                        />
+                    ) : expenseCategories.length === 0 && incomeCategories.length === 0 ? (
+                        <EmptyState
+                            icon="chart-box-outline"
+                            title="Belum ada data laporan"
+                            description="Tambahkan transaksi dulu agar snapshot dan insight mulai terbentuk."
+                        />
+                    ) : (
+                        <View style={styles.panelsStack}>
+                            <View style={styles.panel}>
+                                <SectionHeader
+                                    title="Breakdown kategori"
+                                    subtitle="Kategori dengan dampak terbesar pada periode yang sedang dibaca."
+                                />
+                                {expenseCategories.slice(0, 5).map((item) => (
+                                    <View key={`expense-${item.category}`} style={styles.categoryRow}>
+                                        <View style={styles.categoryCopy}>
+                                            <Text style={styles.categoryTitle}>
+                                                {resolveCategoryByKey(item.category, categories)?.name ?? item.category}
+                                            </Text>
+                                            <Text style={styles.categoryMeta}>Pengeluaran</Text>
                                         </View>
-                                        <Text style={styles.chartLabel}>{MONTH_LABELS[Math.max(0, month.month - 1)]}</Text>
+                                        <Text style={[styles.categoryAmount, { color: colors.danger }]}>
+                                            {formatCurrency(item.total)}
+                                        </Text>
+                                    </View>
+                                ))}
+                                {incomeCategories.slice(0, 3).map((item) => (
+                                    <View key={`income-${item.category}`} style={styles.categoryRow}>
+                                        <View style={styles.categoryCopy}>
+                                            <Text style={styles.categoryTitle}>
+                                                {resolveCategoryByKey(item.category, categories)?.name ?? item.category}
+                                            </Text>
+                                            <Text style={styles.categoryMeta}>Pemasukan</Text>
+                                        </View>
+                                        <Text style={[styles.categoryAmount, { color: colors.success }]}>
+                                            {formatCurrency(item.total)}
+                                        </Text>
                                     </View>
                                 ))}
                             </View>
+
+                            <View style={styles.panel}>
+                                <SectionHeader
+                                    title="Tren bulanan"
+                                    subtitle="Perbandingan cepat pemasukan dan pengeluaran beberapa bulan terakhir."
+                                />
+                                <View style={styles.chartRow}>
+                                    {monthlyData.slice(-6).map((month, index) => (
+                                        <View key={`${month.month}-${index}`} style={styles.chartGroup}>
+                                            <View style={styles.barPair}>
+                                                <View
+                                                    style={[
+                                                        styles.chartBar,
+                                                        {
+                                                            height: Math.max((month.totalIncome / maxMonthly) * 110, 6),
+                                                            backgroundColor: colors.success,
+                                                        },
+                                                    ]}
+                                                />
+                                                <View
+                                                    style={[
+                                                        styles.chartBar,
+                                                        {
+                                                            height: Math.max((month.totalExpense / maxMonthly) * 110, 6),
+                                                            backgroundColor: colors.danger,
+                                                        },
+                                                    ]}
+                                                />
+                                            </View>
+                                            <Text style={styles.chartLabel}>
+                                                {MONTH_LABELS[Math.max(0, month.month - 1)]}
+                                            </Text>
+                                        </View>
+                                    ))}
+                                </View>
+                            </View>
                         </View>
-                    </>
-                )}
+                    )}
                 </Reveal>
             </ScrollView>
         </ScreenShell>
@@ -334,6 +375,9 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
         },
         content: {
             paddingHorizontal: 20,
+            gap: 18,
+        },
+        panelsStack: {
             gap: 18,
         },
         periodCard: {

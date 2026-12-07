@@ -1,5 +1,6 @@
 // Transaction Categories Queries
 import { getInitializedDatabase } from './schema';
+import { runInTransaction } from './transaction';
 import { supabase } from '../lib/supabase';
 import { v4 as uuidv4 } from 'uuid';
 import { resolveMaterialIcon } from '../utils/materialIcon';
@@ -233,7 +234,7 @@ export async function syncRemoteCategories(userId: string): Promise<void> {
 
   const db = await getInitializedDatabase();
   try {
-    await db.withTransactionAsync(async () => {
+    await runInTransaction(db, async () => {
       for (const cat of (data ?? [])) {
         const existing = await db.getFirstAsync<{ sync_status: string }>(
           'SELECT sync_status FROM transaction_categories WHERE id = ?',

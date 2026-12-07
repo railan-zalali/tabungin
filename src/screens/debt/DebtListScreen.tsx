@@ -5,7 +5,7 @@ import { useNavigation } from '@react-navigation/native';
 import Animated from 'react-native-reanimated';
 
 import { BorderRadius } from '../../constants/theme';
-import { listLayout } from '../../motion';
+import { listLayout, useReducedMotion } from '../../motion';
 import { useScreenLayout } from '../../hooks/useScreenLayout';
 import { useDebtStore } from '../../store/useDebtStore';
 import { useTheme } from '../../store/useThemeStore';
@@ -19,7 +19,7 @@ import { ScreenShell } from '../../components/common/ScreenShell';
 import { SectionHeader } from '../../components/common/SectionHeader';
 import { SegmentedControl } from '../../components/common/SegmentedControl';
 import { DebtCard } from '../../components/debt/DebtCard';
-import type { TransactionNavigationProp } from '../../types/navigation';
+import type { TargetNavigationProp } from '../../types/navigation';
 
 type FilterTab = 'all' | 'debt' | 'receivable' | 'paid';
 
@@ -48,7 +48,8 @@ interface DebtListScreenProps {
 }
 
 export function DebtListScreen({ embedded = false }: DebtListScreenProps = {}) {
-    const navigation = useNavigation<TransactionNavigationProp<'DebtList'>>();
+    const navigation = useNavigation<TargetNavigationProp<'TargetHub'>>();
+    const reducedMotion = useReducedMotion();
     const { colors } = useTheme();
     const { contentBottomSpacing } = useScreenLayout();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
@@ -191,7 +192,7 @@ export function DebtListScreen({ embedded = false }: DebtListScreenProps = {}) {
                     /* MOT-7: pergantian penyaring (item masuk/keluar) berpindah
                         halus — layout bertoken di wadah daftar, entri item lewat
                         <Reveal preset="listItem"> di setiap kartu. */
-                    <Animated.View style={styles.listWrap} layout={listLayout()}>
+                    <Animated.View style={styles.listWrap} layout={listLayout({ reduced: reducedMotion })}>
                         {visibleDebts.map((debt, index) => (
                             <Reveal key={debt.id} preset="listItem" index={index}>
                                 <DebtCard

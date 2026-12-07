@@ -29,6 +29,7 @@ import {
     purgeOldReceiptImages,
     uploadReceiptImage,
 } from "../services/receiptStorageService";
+import { isSupabaseConfigured, supabase } from "../lib/supabase";
 import { useCategoryStore } from "./useCategoryStore";
 import { useProfileStore } from "./useProfileStore";
 import { useAuthStore } from "./useAuthStore";
@@ -104,13 +105,16 @@ function classifyOcrError(error: unknown): OcrErrorKind {
     if (error instanceof OcrTimeoutError) return "timeout";
     const message = error instanceof Error ? error.message : "";
     if (/permission|izin/i.test(message)) return "permission";
-    if (/glass|blur|gelap|dark|kualitas|quality/i.test(message)) return "quality";
+    if (/buram|gelap|blur|dark|kualitas|quality/i.test(message)) return "quality";
     return "generic";
 }
 
-// Flag pembatalan pipeline (OCR-4). Modul-level karena checkpoint di dalam
-// `processImage` membaca nilai terbaru tanpa membuat store re-subscribe.
-let cancelRequested = false;
+// Token monolitik pembatalan pipeline (OCR-4). Setiap scan baru atau pembatalan
+// menaikkan counter sehingga scan #1 yang dibatalkan tidak pernah berpacu dengan
+// scan #2 yang langsung dimulai.
+let activeScanToken = 0;
+
+const RECEIPT_STORAGE_BUCKET = "tabungin-receipts";
 
 export const useOcrStore = create<OcrStore>()(
     persist(
@@ -122,10 +126,10 @@ export const useOcrStore = create<OcrStore>()(
             autoPurgeMonths: 6,
 
             cancelScan: async () => {
-                cancelRequested = true;
+                activeScanToken += 1;
                 const { receiptId } = get();
-                // Reset visual sekarang; pipeline berhenti di checkpoint
-                // berikutnya (processImage menemukan flag → throw CANCELLED).
+                // Reset visual sekarang; pipeline lama berhenti di checkpoint
+                // berikutnya karena token tidak lagi cocok.
                 set({ ...INITIAL_SCAN_STATE, receiptId: null, errorKind: null });
                 if (receiptId) {
                     await get().discardReceipt(receiptId);
@@ -135,7 +139,9 @@ export const useOcrStore = create<OcrStore>()(
             processImage: async (imageUri, options = {}) => {
                 if (get().status === "processing") return null;
 
-                cancelRequested = false;
+                const scanToken = ++activeScanToken;
+                const isStale = () => scanToken !== activeScanToken;
+
                 set({
                     ...INITIAL_SCAN_STATE,
                     errorKind: null,
@@ -154,6 +160,7 @@ export const useOcrStore = create<OcrStore>()(
                     if (useCategoryStore.getState().categories.length === 0) {
                         await useCategoryStore.getState().loadCategories().catch(() => undefined);
                     }
+                    if (isStale()) throw new Error(CANCELLED);
 
                     const receipt = await insertReceipt({
                         image_uri: null,
@@ -161,6 +168,7 @@ export const useOcrStore = create<OcrStore>()(
                         profile_id: useProfileStore.getState().activeProfileId,
                     });
                     receiptId = receipt.id;
+                    if (isStale()) throw new Error(CANCELLED);
                     set({ receiptId });
 
                     set({ currentStep: "Menyiapkan gambar...", progress: 12 });
@@ -171,7 +179,7 @@ export const useOcrStore = create<OcrStore>()(
                     processedUri = processed.processed ? processed.uri : null;
 
                     // OCR-4 checkpoint: pembatalan berlaku di sela-sela tahap.
-                    if (cancelRequested) throw new Error(CANCELLED);
+                    if (isStale()) throw new Error(CANCELLED);
 
                     const shouldSave = get().saveReceiptImages;
                     let savedImageUri: string | null = null;
@@ -183,26 +191,30 @@ export const useOcrStore = create<OcrStore>()(
                             await updateReceipt(receipt.id, { image_uri: savedImageUri });
                         }
                     }
+                    if (isStale()) throw new Error(CANCELLED);
 
                     const ocrResult = await ocrService.recognizeText(processed.uri, (step, progress) => {
+                        if (isStale()) return;
                         set({
                             currentStep: step,
                             progress: Math.min(72, 20 + Math.round(progress * 0.55)),
                         });
                     });
 
+                    if (isStale()) throw new Error(CANCELLED);
+
                     // OCR-5: gambar buram/gelap — OCR tidak menemukan teks.
                     if (!ocrResult.rawText?.trim()) {
                         throw new Error("Struk buram atau gelap: teks tidak terbaca.");
                     }
-
-                    if (cancelRequested) throw new Error(CANCELLED);
 
                     set({ currentStep: "Mengidentifikasi nominal...", progress: 80 });
                     const categories = toCategoryOptions(useCategoryStore.getState().categories);
                     const extracted = extractReceiptData(ocrResult.rawText, ocrResult.confidence, {
                         categories,
                     });
+
+                    if (isStale()) throw new Error(CANCELLED);
 
                     await updateReceipt(receipt.id, {
                         raw_text: ocrResult.rawText,
@@ -214,8 +226,10 @@ export const useOcrStore = create<OcrStore>()(
                         processing_status: "done",
                     });
 
-                    // Review memakai file tersimpan bila ada; kalau user memilih
-                    // tidak menyimpan gambar, pakai gambar asli sampai reset.
+                    if (isStale()) throw new Error(CANCELLED);
+
+                    // Review memakai file tersimpan bila ada; upload ke cloud ditunda
+                    // sampai transaksi benar-benar dikonfirmasi & ditautkan di `linkReceipt`.
                     set({
                         status: "review",
                         currentStep: "Hasil siap diperiksa",
@@ -225,29 +239,19 @@ export const useOcrStore = create<OcrStore>()(
                         error: null,
                     });
 
-                    if (savedImageUri) {
-                        const profileId = useProfileStore.getState().activeProfileId;
-                        const loggedIn = Boolean(useAuthStore.getState().user);
-                        if (loggedIn && profileId) {
-                            uploadReceiptImage(savedImageUri, receipt.id, profileId)
-                                .then((remoteUri) => {
-                                    if (remoteUri) {
-                                        return setReceiptRemoteUri(receipt.id, remoteUri);
-                                    }
-                                    return undefined;
-                                })
-                                .catch((error) => console.warn("[OCR] Upload struk gagal:", error));
-                        }
-                    }
-
                     return extracted;
                 } catch (error) {
-                    // OCR-4: batal bukan kegagalan — kembali ke idle tanpa UI
-                    // error supaya tombol "Batal" tenang bagi pengguna.
+                    // OCR-4: batal/stale bukan kegagalan — bersihkan receipt milik scan ini
+                    // tanpa menimpa state scan baru bila token sudah berubah.
                     const isCancelled =
-                        error instanceof Error && error.message === CANCELLED;
+                        (error instanceof Error && error.message === CANCELLED) || isStale();
                     if (isCancelled) {
-                        set({ ...INITIAL_SCAN_STATE, receiptId: null, errorKind: null });
+                        if (receiptId) {
+                            await get().discardReceipt(receiptId).catch(() => undefined);
+                        }
+                        if (!isStale()) {
+                            set({ ...INITIAL_SCAN_STATE, receiptId: null, errorKind: null });
+                        }
                         return null;
                     }
 
@@ -283,8 +287,30 @@ export const useOcrStore = create<OcrStore>()(
 
             getReceiptById: (receiptId) => fetchReceiptById(receiptId),
 
-            linkReceipt: (receiptId, transactionId) =>
-                linkReceiptToTransaction(receiptId, transactionId),
+            linkReceipt: async (receiptId, transactionId) => {
+                await linkReceiptToTransaction(receiptId, transactionId);
+
+                // P1-UI-02: unggah gambar struk ke Supabase Storage HANYA setelah
+                // user mengonfirmasi simpan transaksi. Best-effort di latar belakang.
+                try {
+                    const receipt = await fetchReceiptById(receiptId);
+                    const localUri = receipt?.image_uri;
+                    const profileId = receipt?.profile_id ?? useProfileStore.getState().activeProfileId;
+                    const loggedIn = Boolean(useAuthStore.getState().user);
+                    if (localUri && loggedIn && profileId && !receipt?.image_uri_remote) {
+                        uploadReceiptImage(localUri, receiptId, profileId)
+                            .then((remoteUri) => {
+                                if (remoteUri) {
+                                    return setReceiptRemoteUri(receiptId, remoteUri);
+                                }
+                                return undefined;
+                            })
+                            .catch((error) => console.warn("[OCR] Upload struk gagal:", error));
+                    }
+                } catch (error) {
+                    console.warn("[OCR] Gagal menyiapkan upload struk:", error);
+                }
+            },
 
             deleteReceiptImage: async (receiptId, imageUri) => {
                 await deleteReceiptFile(imageUri);
@@ -299,6 +325,15 @@ export const useOcrStore = create<OcrStore>()(
                     if (!receipt || receipt.transaction_id) return;
 
                     await deleteReceiptFile(receipt.image_uri);
+                    if (receipt.image_uri_remote && isSupabaseConfigured && supabase?.storage) {
+                        try {
+                            await supabase.storage
+                                .from(RECEIPT_STORAGE_BUCKET)
+                                .remove([receipt.image_uri_remote]);
+                        } catch (remoteError) {
+                            console.warn("[OCR] Gagal menghapus struk remote:", remoteError);
+                        }
+                    }
                     await deleteReceipt(receiptId);
                 } catch (error) {
                     console.warn("[OCR] Gagal membuang struk sementara:", error);

@@ -14,6 +14,7 @@ import {
     View,
 } from 'react-native';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FontFamily, FontSize } from '../../constants/typography';
 import { useSavingStore } from '../../store/useSavingStore';
@@ -45,6 +46,7 @@ export function AddSavingGoalScreen() {
     const navigation = useNavigation<SavingNavigationProp<'AddSavingGoal'>>();
     const route = useRoute<RouteProp<SavingStackParamList, 'AddSavingGoal'>>();
     const { colors } = useTheme();
+    const insets = useSafeAreaInsets();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
     const { addGoal, editGoal, loadGoalById, isLoading } = useSavingStore();
     const { wallets, loadWallets } = useWalletStore();
@@ -352,7 +354,16 @@ export function AddSavingGoalScreen() {
                     </ScrollView>
                 )}
 
-                <View style={[styles.footer, { backgroundColor: colors.surfaceElevated, borderTopColor: colors.border }]}>
+                <View
+                    style={[
+                        styles.footer,
+                        {
+                            backgroundColor: colors.surfaceElevated,
+                            borderTopColor: colors.border,
+                            paddingBottom: Math.max(insets.bottom, 16) + 8,
+                        },
+                    ]}
+                >
                     <Button
                         label={isEditMode ? 'Simpan Perubahan' : 'Buat Target'}
                         onPress={handleSave}
@@ -411,8 +422,8 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
             lineHeight: 20,
         },
         footer: {
-            padding: 20,
-            paddingBottom: 32,
+            paddingHorizontal: 20,
+            paddingTop: 16,
             borderTopWidth: 1,
         },
     });

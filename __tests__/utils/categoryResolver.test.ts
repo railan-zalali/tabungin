@@ -1,4 +1,5 @@
 import {
+    normalizeCategoryId,
     resolveCategoriesForType,
     resolveCategoryByKey,
 } from '../../src/utils/categoryResolver';
@@ -100,5 +101,41 @@ describe('resolveCategoryByKey', () => {
 
     it('resolves legacy category by name', () => {
         expect(resolveCategoryByKey('makan & minum')?.id).toBe('food');
+    });
+});
+
+describe('normalizeCategoryId (P1-DOM-02)', () => {
+    it('maps legacy English slugs to canonical default IDs', () => {
+        expect(normalizeCategoryId('food')).toBe('food');
+        expect(normalizeCategoryId('transport')).toBe('transport');
+        expect(normalizeCategoryId('salary')).toBe('salary');
+    });
+
+    it('maps Indonesian display names and aliases to canonical IDs', () => {
+        expect(normalizeCategoryId('Makan & Minum')).toBe('food');
+        expect(normalizeCategoryId('Transport')).toBe('transport');
+        expect(normalizeCategoryId('Pemasukan', [], 'income')).toBe('other_income');
+        expect(normalizeCategoryId('Bonus', [], 'income')).toBe('gift');
+        expect(normalizeCategoryId('Lainnya', [], 'expense')).toBe('other_expense');
+        expect(normalizeCategoryId('Lainnya', [], 'income')).toBe('other_income');
+    });
+
+    it('prefers matching custom/DB category UUID over default slug', () => {
+        const dbFood = {
+            id: 'uuid-makan-db',
+            name: 'Makan & Minum',
+            type: 'expense' as const,
+        };
+        expect(normalizeCategoryId('food', [dbFood], 'expense')).toBe('uuid-makan-db');
+        expect(normalizeCategoryId('Makan & Minum', [dbFood], 'expense')).toBe('uuid-makan-db');
+        expect(normalizeCategoryId('uuid-makan-db', [dbFood], 'expense')).toBe('uuid-makan-db');
+        expect(normalizeCategoryId('Kopi', [storedExpense], 'expense')).toBe('custom-expense');
+        expect(normalizeCategoryId('Bonus', [storedIncome], 'income')).toBe('custom-income');
+    });
+
+    it('falls back safely on empty or unknown custom keys', () => {
+        expect(normalizeCategoryId('', [], 'expense')).toBe('other_expense');
+        expect(normalizeCategoryId('', [], 'income')).toBe('other_income');
+        expect(normalizeCategoryId('custom-unknown')).toBe('custom-unknown');
     });
 });

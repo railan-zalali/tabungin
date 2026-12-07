@@ -24,3 +24,6 @@ ios/
 
 # Metadata lokal Supabase CLI (versi terakhir yang dipakai, dsb.)
 supabase/.temp/
+
+# Log lokal sementara
+.codex-logs/

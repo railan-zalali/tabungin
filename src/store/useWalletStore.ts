@@ -16,11 +16,14 @@ import { syncAccessibleWalletsFromServer } from '../database/walletSharingServic
 
 interface WalletState {
     wallets: Wallet[];
+    activeWalletId: string | null;
     totalBalance: number;
     isLoading: boolean;
     error: string | null;
     
+    setActiveWallet: (walletId: string | null) => void;
     loadWallets: () => Promise<void>;
+    syncWalletsFromServer: () => Promise<void>;
     addWallet: (data: Omit<Wallet, 'id' | 'created_at' | 'balance'> & { balance?: number }) => Promise<void>;
     editWallet: (id: string, data: Partial<Omit<Wallet, 'id' | 'created_at'>>) => Promise<void>;
     removeWallet: (id: string) => Promise<void>;
@@ -34,9 +37,12 @@ interface WalletState {
 
 export const useWalletStore = create<WalletState>((set, get) => ({
     wallets: [],
+    activeWalletId: null,
     totalBalance: 0,
     isLoading: true,
     error: null,
+
+    setActiveWallet: (walletId) => set({ activeWalletId: walletId }),
 
     loadWallets: async () => {
         set({ isLoading: true, error: null });
@@ -44,14 +50,6 @@ export const useWalletStore = create<WalletState>((set, get) => ({
             const profileId = useProfileStore.getState().activeProfileId;
             const userEmail = useAuthStore.getState().user?.email;
 
-            if (userEmail) {
-                try {
-                    await syncAccessibleWalletsFromServer();
-                } catch (error) {
-                    console.error('Failed to refresh accessible wallets from server:', error);
-                }
-            }
-            
             const wallets = await fetchWallets(profileId || undefined, userEmail);
             const totalBalance = await fetchTotalBalance(profileId || undefined, userEmail);
             set({ wallets, totalBalance });
@@ -61,6 +59,18 @@ export const useWalletStore = create<WalletState>((set, get) => ({
         } finally {
             set({ isLoading: false });
         }
+    },
+
+    syncWalletsFromServer: async () => {
+        const userEmail = useAuthStore.getState().user?.email;
+        if (userEmail) {
+            try {
+                await syncAccessibleWalletsFromServer();
+            } catch (error) {
+                console.error('Failed to refresh accessible wallets from server:', error);
+            }
+        }
+        await get().loadWallets();
     },
 
     addWallet: async (data) => {
@@ -98,6 +108,9 @@ export const useWalletStore = create<WalletState>((set, get) => ({
         set({ isLoading: true, error: null });
         try {
             await deleteWallet(id);
+            if (get().activeWalletId === id) {
+                set({ activeWalletId: null });
+            }
             await get().loadWallets();
             syncDatabase().catch(console.error);
         } catch (error: any) {

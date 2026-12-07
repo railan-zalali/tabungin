@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
     Alert,
+    KeyboardAvoidingView,
     Modal,
+    Platform,
     RefreshControl,
     ScrollView,
     StyleSheet,
@@ -315,103 +317,112 @@ export function CategoryManagementScreen() {
             </ScrollView>
 
             <Modal visible={showModal} transparent animationType="fade" onRequestClose={closeModal}>
-                <View style={styles.modalOverlay}>
+                <KeyboardAvoidingView
+                    behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                    style={styles.modalOverlay}
+                >
                     <ContentPanel style={styles.modalPanel}>
-                        <View style={styles.modalPreview}>
-                            <View style={[styles.modalPreviewIcon, { backgroundColor: `${formColor}18` }]}>
-                                <MaterialCommunityIcons name={resolveMaterialIcon(formIcon) as any} size={22} color={formColor} />
+                        <ScrollView
+                            showsVerticalScrollIndicator={false}
+                            keyboardShouldPersistTaps="handled"
+                            contentContainerStyle={styles.modalScrollContent}
+                        >
+                            <View style={styles.modalPreview}>
+                                <View style={[styles.modalPreviewIcon, { backgroundColor: `${formColor}18` }]}>
+                                    <MaterialCommunityIcons name={resolveMaterialIcon(formIcon) as any} size={22} color={formColor} />
+                                </View>
+                                <View style={styles.modalPreviewCopy}>
+                                    <Text style={styles.modalPreviewLabel}>Preview kategori</Text>
+                                    <Text style={styles.modalPreviewValue}>{formName.trim() || 'Nama kategori'}</Text>
+                                </View>
                             </View>
-                            <View style={styles.modalPreviewCopy}>
-                                <Text style={styles.modalPreviewLabel}>Preview kategori</Text>
-                                <Text style={styles.modalPreviewValue}>{formName.trim() || 'Nama kategori'}</Text>
-                            </View>
-                        </View>
 
-                        <SectionHeader
-                            title={editingCategory ? 'Edit kategori' : 'Tambah kategori'}
-                            subtitle="Beri nama, ikon, dan warna yang mudah dipindai saat kamu mencatat transaksi."
-                        />
-
-                        {!editingCategory ? (
-                            <SegmentedControl
-                                value={formType as CategoryTab}
-                                onChange={(value) => setFormType(value)}
-                                options={[
-                                    { id: 'expense', label: 'Pengeluaran' },
-                                    { id: 'income', label: 'Pemasukan' },
-                                ]}
+                            <SectionHeader
+                                title={editingCategory ? 'Edit kategori' : 'Tambah kategori'}
+                                subtitle="Beri nama, ikon, dan warna yang mudah dipindai saat kamu mencatat transaksi."
                             />
-                        ) : null}
 
-                        <View style={styles.inputBlock}>
-                            <Text style={styles.inputLabel}>Nama kategori</Text>
-                            <TextInput
-                                style={styles.input}
-                                value={formName}
-                                onChangeText={setFormName}
-                                placeholder="Contoh: Jajan kantor"
-                                placeholderTextColor={colors.textDisabled}
-                            />
-                        </View>
+                            {!editingCategory ? (
+                                <SegmentedControl
+                                    value={formType as CategoryTab}
+                                    onChange={(value) => setFormType(value)}
+                                    options={[
+                                        { id: 'expense', label: 'Pengeluaran' },
+                                        { id: 'income', label: 'Pemasukan' },
+                                    ]}
+                                />
+                            ) : null}
 
-                        <View style={styles.inputBlock}>
-                            <Text style={styles.inputLabel}>Ikon</Text>
-                            <View style={styles.optionGrid}>
-                                {DEFAULT_ICONS.map((icon, iconIndex) => {
-                                    const active = formIcon === icon;
-                                    return (
-                                        <TouchableOpacity
-                                            key={icon}
-                                            style={[styles.optionTile, active ? { borderColor: formColor, backgroundColor: `${formColor}14` } : null]}
-                                            onPress={() => setFormIcon(icon)}
-                                            accessibilityRole="button"
-                                            accessibilityLabel={`Ikon kategori ${iconIndex + 1}`}
-                                            accessibilityState={{ selected: active }}
-                                        >
-                                            <MaterialCommunityIcons
-                                                name={resolveMaterialIcon(icon) as any}
-                                                size={22}
-                                                color={active ? formColor : colors.textSecondary}
-                                            />
-                                        </TouchableOpacity>
-                                    );
-                                })}
+                            <View style={styles.inputBlock}>
+                                <Text style={styles.inputLabel}>Nama kategori</Text>
+                                <TextInput
+                                    style={styles.input}
+                                    value={formName}
+                                    onChangeText={setFormName}
+                                    placeholder="Contoh: Jajan kantor"
+                                    placeholderTextColor={colors.textDisabled}
+                                />
                             </View>
-                        </View>
 
-                        <View style={styles.inputBlock}>
-                            <Text style={styles.inputLabel}>Warna penanda</Text>
-                            <View style={styles.colorRow}>
-                                {CategoryColorChoices.map((color, colorIndex) => {
-                                    const active = formColor === color;
-                                    return (
-                                        <TouchableOpacity
-                                            key={color}
-                                            style={[styles.colorTile, { backgroundColor: color }, active ? styles.colorTileActive : null]}
-                                            onPress={() => setFormColor(color)}
-                                            accessibilityRole="button"
-                                            accessibilityLabel={`Warna penanda ${colorIndex + 1}`}
-                                            accessibilityState={{ selected: active }}
-                                        >
-                                            {active ? <MaterialCommunityIcons name="check" size={16} color={colors.textInverse} /> : null}
-                                        </TouchableOpacity>
-                                    );
-                                })}
+                            <View style={styles.inputBlock}>
+                                <Text style={styles.inputLabel}>Ikon</Text>
+                                <View style={styles.optionGrid}>
+                                    {DEFAULT_ICONS.map((icon, iconIndex) => {
+                                        const active = formIcon === icon;
+                                        return (
+                                            <TouchableOpacity
+                                                key={icon}
+                                                style={[styles.optionTile, active ? { borderColor: formColor, backgroundColor: `${formColor}14` } : null]}
+                                                onPress={() => setFormIcon(icon)}
+                                                accessibilityRole="button"
+                                                accessibilityLabel={`Ikon kategori ${iconIndex + 1}`}
+                                                accessibilityState={{ selected: active }}
+                                            >
+                                                <MaterialCommunityIcons
+                                                    name={resolveMaterialIcon(icon) as any}
+                                                    size={22}
+                                                    color={active ? formColor : colors.textSecondary}
+                                                />
+                                            </TouchableOpacity>
+                                        );
+                                    })}
+                                </View>
                             </View>
-                        </View>
 
-                        <View style={styles.modalActions}>
-                            <Button label="Batal" onPress={closeModal} variant="outline" style={{ flex: 1 }} />
-                            <Button
-                                label={editingCategory ? 'Simpan' : 'Tambah'}
-                                onPress={handleSubmit}
-                                variant="primary"
-                                style={{ flex: 1 }}
-                                loading={isSubmitting}
-                            />
-                        </View>
+                            <View style={styles.inputBlock}>
+                                <Text style={styles.inputLabel}>Warna penanda</Text>
+                                <View style={styles.colorRow}>
+                                    {CategoryColorChoices.map((color, colorIndex) => {
+                                        const active = formColor === color;
+                                        return (
+                                            <TouchableOpacity
+                                                key={color}
+                                                style={[styles.colorTile, { backgroundColor: color }, active ? styles.colorTileActive : null]}
+                                                onPress={() => setFormColor(color)}
+                                                accessibilityRole="button"
+                                                accessibilityLabel={`Warna penanda ${colorIndex + 1}`}
+                                                accessibilityState={{ selected: active }}
+                                            >
+                                                {active ? <MaterialCommunityIcons name="check" size={16} color={colors.textInverse} /> : null}
+                                            </TouchableOpacity>
+                                        );
+                                    })}
+                                </View>
+                            </View>
+
+                            <View style={styles.modalActions}>
+                                <Button label="Batal" onPress={closeModal} variant="outline" style={{ flex: 1 }} />
+                                <Button
+                                    label={editingCategory ? 'Simpan' : 'Tambah'}
+                                    onPress={handleSubmit}
+                                    variant="primary"
+                                    style={{ flex: 1 }}
+                                    loading={isSubmitting}
+                                />
+                            </View>
+                        </ScrollView>
                     </ContentPanel>
-                </View>
+                </KeyboardAvoidingView>
             </Modal>
         </ScreenShell>
     );
@@ -475,6 +486,9 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
         },
         modalPanel: {
             maxHeight: '88%',
+        },
+        modalScrollContent: {
+            gap: 14,
         },
         modalPreview: {
             flexDirection: 'row',

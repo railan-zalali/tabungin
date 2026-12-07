@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+    Keyboard,
     KeyboardAvoidingView,
     Platform,
     RefreshControl,
@@ -31,7 +32,6 @@ import { ScreenShell } from '../../components/common/ScreenShell';
 import { BentoGrid } from '../../components/common/BentoGrid';
 import { CommandBar } from '../../components/common/CommandBar';
 import { ContextSheet } from '../../components/common/ContextSheet';
-import { ToastHost } from '../../components/common/Toast';
 import { BentoTileSkeleton } from '../../components/common/BentoTileSkeleton';
 import { HeroBentoTile } from '../../components/common/HeroBentoTile';
 import { RecentTransactionsBentoTile } from '../../components/common/RecentTransactionsBentoTile';
@@ -52,6 +52,11 @@ import { Reveal } from '../../components/common/Reveal';
  * Command bar hanya muncul di tab ini (PRD §10.3 CMD-1 / NAV-7) karena
  * `CommandBar` dirender di dalam Beranda, bukan sebagai overlay global.
  */
+type WalletStoreWithFilter = ReturnType<typeof useWalletStore.getState> & {
+    activeWalletId?: string | null;
+    setActiveWallet?: (walletId: string | null) => void;
+};
+
 export function DashboardScreen() {
     const navigation = useNavigation<DashboardNavigationProp>();
     const { colors } = useTheme();
@@ -59,28 +64,68 @@ export function DashboardScreen() {
     const styles = React.useMemo(() => getStyles(colors), [colors]);
 
     const user = useAuthStore((state) => state.user);
-    const { profiles, activeProfileId, loadProfiles } = useProfileStore();
-    const activeProfile = profiles.find((profile) => profile.id === activeProfileId);
+    const activeProfileId = useProfileStore((state) => state.activeProfileId);
+    const loadProfiles = useProfileStore((state) => state.loadProfiles);
     const [refreshing, setRefreshing] = useState(false);
     const [contextOpen, setContextOpen] = useState(false);
     const [cashflowRange, setCashflowRange] = useState<CashflowRange>('30H');
+    const [keyboardVisible, setKeyboardVisible] = useState(false);
 
-    const {
-        recentTransactions,
-        totalIncome,
-        totalExpense,
-        isLoading: txLoading,
-        loadRecent,
-        loadStreak,
-        refreshSummary,
-    } = useTransactionStore();
-    const { goals, activeGoals, isLoading: savingLoading, loadGoals } = useSavingStore();
-    const { debts, loadDebts, loadSummary } = useDebtStore();
-    const { budgets, isLoading: budgetLoading, loadBudgets } = useBudgetStore();
-    const { wallets, totalBalance, loadWallets } = useWalletStore();
-    const { unreadCount, loadUnreadCount } = useNotificationStore();
+    useEffect(() => {
+        const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+        const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+        const showSub = Keyboard.addListener(showEvent, () => setKeyboardVisible(true));
+        const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardVisible(false));
+        return () => {
+            showSub.remove();
+            hideSub.remove();
+        };
+    }, []);
+
+    const tabBarClearance = Layout.tabBarHeight + Math.max(insets.bottom, Layout.footerSpacing) + 12;
+
+    const recentTransactions = useTransactionStore((state) => state.recentTransactions);
+    const totalIncome = useTransactionStore((state) => state.totalIncome);
+    const totalExpense = useTransactionStore((state) => state.totalExpense);
+    const txLoading = useTransactionStore((state) => state.isLoading);
+    const loadRecent = useTransactionStore((state) => state.loadRecent);
+    const loadStreak = useTransactionStore((state) => state.loadStreak);
+    const refreshSummary = useTransactionStore((state) => state.refreshSummary);
+
+    const activeGoals = useSavingStore((state) => state.activeGoals);
+    const savingLoading = useSavingStore((state) => state.isLoading);
+    const loadGoals = useSavingStore((state) => state.loadGoals);
+
+    const debts = useDebtStore((state) => state.debts);
+    const loadDebts = useDebtStore((state) => state.loadDebts);
+    const loadSummary = useDebtStore((state) => state.loadSummary);
+
+    const budgets = useBudgetStore((state) => state.budgets);
+    const budgetLoading = useBudgetStore((state) => state.isLoading);
+    const loadBudgets = useBudgetStore((state) => state.loadBudgets);
+
+    const wallets = useWalletStore((state) => state.wallets);
+    const totalBalance = useWalletStore((state) => state.totalBalance);
+    const loadWallets = useWalletStore((state) => state.loadWallets);
+    const activeWalletId = useWalletStore(
+        (state) => (state as WalletStoreWithFilter).activeWalletId ?? null
+    );
+
+    const unreadCount = useNotificationStore((state) => state.unreadCount);
+    const loadUnreadCount = useNotificationStore((state) => state.loadUnreadCount);
+
     const loadCategories = useCategoryStore((state) => state.loadCategories);
     const categoryCount = useCategoryStore((state) => state.categories.length);
+
+    const activeWallet = useMemo(
+        () => wallets.find((wallet) => wallet.id === activeWalletId) ?? null,
+        [activeWalletId, wallets]
+    );
+    const heroBalance = activeWallet ? activeWallet.balance : totalBalance;
+    const heroWallets = useMemo(
+        () => (activeWallet ? [activeWallet] : wallets),
+        [activeWallet, wallets]
+    );
 
     const netBalance = totalIncome - totalExpense;
 
@@ -129,16 +174,16 @@ export function DashboardScreen() {
                 goals: activeGoals,
                 onPressDebt: (id) =>
                     navigation.navigate('Targets', { screen: 'DebtDetail', params: { debtId: id } }),
+                onPressBudget: () =>
+                    navigation.navigate('Targets', {
+                        screen: 'TargetHub',
+                        params: { initialSegment: 'budget' },
+                    }),
                 onPressGoal: (id) =>
                     navigation.navigate('Targets', { screen: 'SavingDetail', params: { goalId: id } }),
             }),
         [activeGoals, budgets, debts, navigation]
     );
-
-    const contextLabel = useMemo(() => {
-        const parts = [activeProfile?.name, wallets.length ? `${wallets.length} dompet` : null].filter(Boolean);
-        return parts.length ? parts.join(' · ') : undefined;
-    }, [activeProfile?.name, wallets.length]);
 
     const goTransactions = useCallback(
         () => navigation.navigate('Transactions', { screen: 'TransactionList' }),
@@ -146,7 +191,7 @@ export function DashboardScreen() {
     );
 
     return (
-        <ScreenShell topInset={false} bottomInset surfaceVariant="alt">
+        <ScreenShell topInset={false} bottomInset={false} surfaceVariant="alt">
             <AppScreenHeader
                 title={`Halo, ${user?.name ? user.name.split(' ')[0] : 'Kawan'}`}
                 subtitle={formatDateLong(Date.now())}
@@ -157,7 +202,7 @@ export function DashboardScreen() {
                         onPress={() => setContextOpen(true)}
                         accessibilityRole="button"
                         accessibilityLabel="Buka menu konteks"
-                        accessibilityHint="Ganti profil, buka dompet, notifikasi, dan setelan"
+                        accessibilityHint="Pilih dompet aktif, buka dompet, notifikasi, dan setelan"
                         testID="context-sheet-trigger"
                         style={[
                             styles.avatarBtn,
@@ -190,42 +235,42 @@ export function DashboardScreen() {
                 onOpenProfile={() => navigation.navigate('Settings', { screen: 'Profile' })}
             />
 
-            <ScrollView
-                showsVerticalScrollIndicator={false}
-                contentContainerStyle={[
-                    styles.content,
-                    // HOME-1: on scroll menyertakan tinggi command bar yang
-                    // kini berdiri di luar ScrollView, di atas tab dock.
-                    { paddingBottom: contentBottomSpacing + Layout.commandBarHeight },
-                ]}
-                refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
-                keyboardShouldPersistTaps="handled"
+            <KeyboardAvoidingView
+                behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+                style={styles.flex}
             >
-                {/* HOME-2: satu baris konteks. Chip profil & dompet dapat diketuk
-                    untuk membuka sheet konteks; chip periode ringkas "Nov 2025". */}
+                <ScrollView
+                    showsVerticalScrollIndicator={false}
+                    contentContainerStyle={[
+                        styles.content,
+                        // HOME-1: ruang scroll bawah menyertakan tinggi command bar
+                        // dan tab dock agar ubin terbawah tidak tertutup.
+                        { paddingBottom: contentBottomSpacing + Layout.commandBarHeight + 12 },
+                    ]}
+                    refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
+                    keyboardShouldPersistTaps="handled"
+                >
+                {/* HOME-2: satu baris konteks — filter dompet aktif + periode bulan ini. */}
                 <Reveal index={0} preset="enterStack" style={styles.contextRow}>
-                    {activeProfile ? (
-                        <Pressable
-                            onPress={() => setContextOpen(true)}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Profil ${activeProfile.name}, buka menu konteks`}
-                            hitSlop={6}
-                            testID="context-chip-profile"
-                        >
-                            <ContextBadge icon="account-circle-outline" label={activeProfile.name} tone="primary" />
-                        </Pressable>
-                    ) : null}
-                    <ContextBadge icon="calendar-month-outline" label={formatMonthShort(Date.now())} tone="neutral" />
                     <Pressable
                         onPress={() => setContextOpen(true)}
                         accessibilityRole="button"
-                        accessibilityLabel={`${wallets.length} dompet, buka menu konteks`}
-                        accessibilityHint="Ganti profil, buka dompet, notifikasi, dan setelan"
+                        accessibilityLabel={
+                            activeWallet
+                                ? `Dompet aktif ${activeWallet.name}, buka menu konteks`
+                                : 'Semua dompet, buka menu konteks'
+                        }
+                        accessibilityHint="Pilih dompet aktif, buka dompet, notifikasi, dan setelan"
                         hitSlop={6}
                         testID="context-chip-wallets"
                     >
-                        <ContextBadge icon="wallet-outline" label={wallets.length > 0 ? `${wallets.length} dompet` : 'Pilih dompet'} tone={wallets.length > 0 ? 'neutral' : 'primary'} />
+                        <ContextBadge
+                            icon="wallet-outline"
+                            label={activeWallet ? activeWallet.name : 'Semua dompet'}
+                            tone={activeWallet ? 'primary' : 'neutral'}
+                        />
                     </Pressable>
+                    <ContextBadge icon="calendar-month-outline" label={formatMonthShort(Date.now())} tone="neutral" />
                 </Reveal>
 
                 <BentoGrid>
@@ -233,10 +278,9 @@ export function DashboardScreen() {
                         memandang ajakan, bukan saldo Rp 0 (HOME-4). */}
                     <HeroBentoTile
                         width="full"
-                        balance={totalBalance}
+                        balance={heroBalance}
                         monthDelta={netBalance}
-                        wallets={wallets}
-                        contextLabel={contextLabel}
+                        wallets={heroWallets}
                         onPress={() => navigation.navigate('Report')}
                         onPressEmptyWallet={() =>
                             navigation.navigate('Wallets', { screen: 'WalletList' })
@@ -247,6 +291,7 @@ export function DashboardScreen() {
                     <SparklineBentoTile
                         width="full"
                         transactions={recentTransactions}
+                        walletId={activeWalletId}
                         range={cashflowRange}
                         onChangeRange={setCashflowRange}
                         onPress={() => navigation.navigate('Report')}
@@ -256,7 +301,12 @@ export function DashboardScreen() {
                     <BudgetRingBentoTile
                         width="half"
                         budgets={budgets}
-                        onPress={() => navigation.navigate('Targets', { screen: 'TargetHub' })}
+                        onPress={() =>
+                            navigation.navigate('Targets', {
+                                screen: 'TargetHub',
+                                params: { initialSegment: 'budget' },
+                            })
+                        }
                     />
 
                     <GoalProgressBentoTile
@@ -264,7 +314,12 @@ export function DashboardScreen() {
                         goals={activeGoals}
                         wallets={wallets}
                         activeProfileId={activeProfileId}
-                        onPress={() => navigation.navigate('Targets', { screen: 'TargetHub' })}
+                        onPress={() =>
+                            navigation.navigate('Targets', {
+                                screen: 'TargetHub',
+                                params: { initialSegment: 'savings' },
+                            })
+                        }
                     />
 
                     {/* HOME-5: kondisional — tile menyembunyikan diri saat kosong. */}
@@ -304,33 +359,35 @@ export function DashboardScreen() {
                         ) : null
                     ) : null}
                 </BentoGrid>
-            </ScrollView>
+                </ScrollView>
 
-            {/* HOME-1: command bar DI LUAR ScrollView, menempel di atas tab
-                dock; keyboard ikut menaikkan bar (KeyboardAvoidingView).
-                CMD-2: toast undo hidup di sini, di atas bar. */}
-            <KeyboardAvoidingView
-                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-                keyboardVerticalOffset={insets.bottom}
-                pointerEvents="box-none"
-            >
-                <CommandBar
-                    onScanPress={() =>
-                        navigation.navigate('Transactions', { screen: 'OcrScan' })
-                    }
-                    onAdvancedSubmit={(parsed) =>
-                        navigation.navigate('Transactions', {
-                            screen: 'AddTransaction',
-                            params: {
-                                type: parsed.type,
-                                amount: parsed.amount,
-                                category: parsed.category,
-                                note: parsed.description,
-                            },
-                        })
-                    }
-                />
-                <ToastHost />
+                {/* HOME-1: command bar DI LUAR ScrollView, mengambang di atas tab
+                    dock; saat keyboard terbuka jarak dock menyusut agar rapat di
+                    atas keyboard. ToastHost kini dipasang global di App.tsx. */}
+                <View
+                    pointerEvents="box-none"
+                    style={[
+                        styles.commandBarOverlay,
+                        { paddingBottom: keyboardVisible ? 4 : tabBarClearance },
+                    ]}
+                >
+                    <CommandBar
+                        onScanPress={() =>
+                            navigation.navigate('Transactions', { screen: 'OcrScan' })
+                        }
+                        onAdvancedSubmit={(parsed) =>
+                            navigation.navigate('Transactions', {
+                                screen: 'AddTransaction',
+                                params: {
+                                    type: parsed.type,
+                                    amount: parsed.amount,
+                                    category: parsed.category,
+                                    note: parsed.description,
+                                },
+                            })
+                        }
+                    />
+                </View>
             </KeyboardAvoidingView>
         </ScreenShell>
     );
@@ -338,6 +395,15 @@ export function DashboardScreen() {
 
 const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
     StyleSheet.create({
+        flex: {
+            flex: 1,
+        },
+        commandBarOverlay: {
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            bottom: 0,
+        },
         content: {
             paddingHorizontal: 20,
             gap: 14,

@@ -8,10 +8,12 @@
 import React from 'react';
 import { AccessibilityInfo, Pressable } from 'react-native';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { CommandBar } from '../../src/components/common/CommandBar';
 import { ToastHost } from '../../src/components/common/Toast';
 import { useWalletStore } from '../../src/store/useWalletStore';
 import { useTransactionStore } from '../../src/store/useTransactionStore';
+import { useBudgetStore } from '../../src/store/useBudgetStore';
 import * as motionModule from '../../src/motion';
 
 // Catatan: `CommandBar` memanggil `motion.useShake()` (properti pada objek
@@ -29,8 +31,9 @@ function mockShake() {
 }
 
 describe('CommandBar (PRD §10.3)', () => {
-    beforeEach(() => {
+    beforeEach(async () => {
         jest.clearAllMocks();
+        await AsyncStorage.clear();
     });
 
     it('menampilkan placeholder yang memuat contoh perintah', () => {
@@ -192,10 +195,29 @@ describe('CommandBar (PRD §10.3)', () => {
         await waitFor(() => expect(getByText('Pilih kategori')).toBeTruthy());
         fireEvent.press(getByLabelText('Kategori Transport'));
 
-        // Chip mengubah kategori → kirim → addTransaction memakai override.
+        // Chip mengubah kategori → kirim → addTransaction memakai ID kanonis dari override.
         fireEvent.press(getByLabelText('Kirim transaksi'));
         await waitFor(() => expect(add).toHaveBeenCalled(), { timeout: 2000 });
-        expect(add.mock.calls[0][0]).toMatchObject({ category: 'Transport' });
+        expect(add.mock.calls[0][0]).toMatchObject({ category: 'transport' });
+    });
+
+    it('P1-UI-01: menampilkan hint jelas saat wallets kosong', async () => {
+        const origWallets = useWalletStore.getState().wallets;
+        (
+            useWalletStore as never as { setState: (s: Record<string, unknown>) => void }
+        ).setState({ wallets: [] });
+
+        const { getByLabelText, getByText } = render(<CommandBar />);
+        fireEvent.changeText(getByLabelText('Catat cepat'), '28.000 kopi');
+        fireEvent.press(getByLabelText('Kirim transaksi'));
+
+        await waitFor(() => {
+            expect(getByText('Buat dompet dulu di menu Dompet')).toBeTruthy();
+        });
+
+        (
+            useWalletStore as never as { setState: (s: Record<string, unknown>) => void }
+        ).setState({ wallets: origWallets });
     });
 
     it('CMD-1: tombol kirim & hapus punya hitSlop sehingga area sentuh ≥ 48 dp', () => {
@@ -257,6 +279,14 @@ function stubTransactionStore(actions: Record<string, jest.Mock>) {
     // Dompet aktif: submit butuh `fallbackWalletId` non-kosong.
     (
         useWalletStore as never as { setState: (s: Record<string, unknown>) => void }
-    ).setState({ wallets: [{ id: 'w1', balance: 100_000 }] as never });
+    ).setState({
+        wallets: [{ id: 'w1', balance: 100_000 }] as never,
+        loadWallets: jest.fn().mockResolvedValue(undefined),
+    });
+    (
+        useBudgetStore as never as { setState: (s: Record<string, unknown>) => void }
+    ).setState({
+        loadBudgets: jest.fn().mockResolvedValue(undefined),
+    });
     return original;
 }

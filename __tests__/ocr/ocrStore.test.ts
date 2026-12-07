@@ -7,6 +7,8 @@
 //   - OCR-3: `parseAmount` mengembalikan kandidat nominal untuk chips review.
 import { parseAmount } from '../../src/utils/receiptParser';
 import { useOcrStore } from '../../src/store/useOcrStore';
+import { useAuthStore } from '../../src/store/useAuthStore';
+import { useProfileStore } from '../../src/store/useProfileStore';
 import { useOcrPrefill, type OcrPrefillTargets } from '../../src/hooks/useOcrPrefill';
 import { renderHook } from '@testing-library/react-native';
 import type { OcrPrefill } from '../../src/types/ocr';
@@ -196,6 +198,103 @@ describe('OCR-5: klasifikasi error per jenis', () => {
         await useOcrStore.getState().processImage('file://struk.jpg');
 
         expect(useOcrStore.getState().errorKind).toBe('permission');
+    });
+
+    it('pesan buram (tanpa kata gelap) → kind "quality"', async () => {
+        recognizeText.mockRejectedValueOnce(new Error('Foto terlalu buram'));
+
+        await useOcrStore.getState().processImage('file://struk.jpg');
+
+        expect(useOcrStore.getState().errorKind).toBe('quality');
+    });
+});
+
+describe('P1-UI-02: deferred cloud upload & monotonic scan token', () => {
+    beforeEach(() => {
+        jest.clearAllMocks();
+        useOcrStore.setState({
+            status: 'idle',
+            receiptId: null,
+            imageUri: null,
+            extractedData: null,
+            error: null,
+            errorKind: null,
+            progress: 0,
+            currentStep: null,
+            saveReceiptImages: true,
+        });
+        useAuthStore.setState({ user: { id: 'u1', email: 'u1@example.com' } as never });
+        useProfileStore.setState({ activeProfileId: 'p1' });
+    });
+
+    afterEach(() => {
+        useAuthStore.setState({ user: null });
+        useProfileStore.setState({ activeProfileId: null });
+    });
+
+    it('tidak mengunggah struk saat processImage (review), baru unggah saat linkReceipt', async () => {
+        const uploadMock = receiptStorageService.uploadReceiptImage as jest.Mock;
+        uploadMock.mockResolvedValueOnce('p1/2026/10/r-new.jpg');
+        recognizeText.mockResolvedValueOnce({
+            rawText: 'INDOMARET\nTOTAL 25.000',
+            confidence: 92,
+        });
+
+        await useOcrStore.getState().processImage('file://struk.jpg');
+        expect(useOcrStore.getState().status).toBe('review');
+        expect(uploadMock).not.toHaveBeenCalled();
+
+        (receiptQueries.fetchReceiptById as jest.Mock).mockResolvedValueOnce({
+            id: 'r-new',
+            image_uri: 'file://saved.jpg',
+            image_uri_remote: null,
+            profile_id: 'p1',
+        });
+
+        await useOcrStore.getState().linkReceipt('r-new', 'tx-1');
+        expect(receiptQueries.linkReceiptToTransaction).toHaveBeenCalledWith('r-new', 'tx-1');
+        expect(uploadMock).toHaveBeenCalledWith('file://saved.jpg', 'r-new', 'p1');
+    });
+
+    it('cancelScan lalu langsung processImage #2 tidak race dengan scan #1', async () => {
+        let resolveFirst!: (val: { rawText: string; confidence: number }) => void;
+        let markFirstStarted!: () => void;
+        const firstStarted = new Promise<void>((resolve) => {
+            markFirstStarted = resolve;
+        });
+        const firstPromise = new Promise<{ rawText: string; confidence: number }>((resolve) => {
+            resolveFirst = resolve;
+        });
+
+        (receiptQueries.insertReceipt as jest.Mock)
+            .mockResolvedValueOnce({ id: 'r-1' })
+            .mockResolvedValueOnce({ id: 'r-2' });
+
+        recognizeText
+            .mockImplementationOnce(() => {
+                markFirstStarted();
+                return firstPromise;
+            })
+            .mockResolvedValueOnce({
+                rawText: 'KOPI KENANGAN\nTOTAL 45.000',
+                confidence: 95,
+            });
+
+        const scan1 = useOcrStore.getState().processImage('file://scan1.jpg');
+        await firstStarted;
+
+        await useOcrStore.getState().cancelScan();
+        const scan2 = useOcrStore.getState().processImage('file://scan2.jpg');
+
+        // Scan #1 selesai belakangan — tidak boleh menimpa hasil scan #2.
+        resolveFirst({ rawText: 'OLD RECEIPT\nTOTAL 999.000', confidence: 99 });
+        const [res1, res2] = await Promise.all([scan1, scan2]);
+
+        expect(res1).toBeNull();
+        expect(res2?.amount).toBe(45000);
+        expect(useOcrStore.getState().status).toBe('review');
+        expect(useOcrStore.getState().extractedData?.amount).toBe(45000);
+        expect(useOcrStore.getState().receiptId).toBe('r-2');
     });
 });
 

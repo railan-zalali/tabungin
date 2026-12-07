@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ActivityIndicator, Alert } from 'react-native';
+import { View, Text, StyleSheet, ActivityIndicator, Alert, ScrollView } from 'react-native';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -21,6 +21,18 @@ import {
 import { buildWalletInviteUrl, isValidWalletId } from '../../utils/walletInvite';
 
 type JoinWalletScreenRouteProp = RouteProp<WalletStackParamList, 'JoinWallet'>;
+
+const WALLET_TYPE_LABELS: Record<string, string> = {
+  general: 'Umum',
+  cash: 'Tunai',
+  bank: 'Bank',
+  'e-wallet': 'E-Wallet',
+};
+
+function formatWalletTypeLabel(type?: string) {
+  if (!type) return 'Umum';
+  return WALLET_TYPE_LABELS[type.toLowerCase()] ?? type;
+}
 
 export function JoinWalletScreen() {
   const navigation = useNavigation<any>();
@@ -129,7 +141,7 @@ export function JoinWalletScreen() {
 
       Alert.alert(
         result.alreadyMember ? 'Sudah bergabung' : 'Sukses',
-        result.alreadyMember ? 'Anda sudah menjadi anggota dompet ini.' : 'Berhasil bergabung ke dompet!',
+        result.alreadyMember ? 'Kamu sudah menjadi anggota dompet ini.' : 'Berhasil bergabung ke dompet!',
         [{ text: 'OK', onPress: handleOpenWallets }],
       );
     } catch (e: any) {
@@ -142,7 +154,7 @@ export function JoinWalletScreen() {
 
   if (isLoading) {
     return (
-      <ScreenShell style={styles.center}>
+      <ScreenShell topInset={false} style={styles.center}>
         <ActivityIndicator size="large" color={colors.primary} />
         <Text style={styles.loadingText}>Memeriksa undangan...</Text>
       </ScreenShell>
@@ -151,7 +163,7 @@ export function JoinWalletScreen() {
 
   if (error) {
     return (
-      <ScreenShell>
+      <ScreenShell topInset={false}>
         <AppScreenHeader
           title="Undangan Dompet"
           showClose
@@ -179,17 +191,20 @@ export function JoinWalletScreen() {
   }
 
   const walletColor = walletInfo?.color || colors.primary;
-  const walletTypeLabel = walletInfo?.type?.toUpperCase?.() || 'GENERAL';
+  const walletTypeLabel = formatWalletTypeLabel(walletInfo?.type);
 
   return (
-    <ScreenShell>
+    <ScreenShell topInset={false} bottomInset>
       <AppScreenHeader
         title="Undangan Dompet"
         showClose
         onClosePress={() => navigation.goBack()}
       />
 
-      <View style={styles.content}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
         <LinearGradient
           colors={[walletColor, colors.primaryDark, walletColor]}
           start={{ x: 0, y: 0 }}
@@ -242,7 +257,7 @@ export function JoinWalletScreen() {
           <View style={styles.actionSection}>
             <View style={styles.alreadyMemberBadge}>
               <MaterialCommunityIcons name="check-circle" size={22} color={colors.success} />
-              <Text style={styles.alreadyMemberText}>Anda sudah bergabung</Text>
+              <Text style={styles.alreadyMemberText}>Kamu sudah bergabung</Text>
             </View>
             <Button label="Buka Dompet" onPress={handleOpenWallets} variant="primary" fullWidth />
           </View>
@@ -263,7 +278,7 @@ export function JoinWalletScreen() {
             />
           </View>
         )}
-      </View>
+      </ScrollView>
     </ScreenShell>
   );
 }
@@ -285,7 +300,7 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) => StyleSheet.
     width: '100%',
   },
   content: {
-    flex: 1,
+    flexGrow: 1,
     paddingHorizontal: 20,
     paddingBottom: 28,
     gap: 16,

@@ -30,12 +30,30 @@ export function calculateStreak(transactionDates: number[], now: number = Date.n
         return { current: 0, best: 0, loggedToday: false };
     }
 
+    const nowDate = new Date(now);
+    const today = toDayKey(now);
+    const endOfToday = new Date(
+        nowDate.getFullYear(),
+        nowDate.getMonth(),
+        nowDate.getDate(),
+        23,
+        59,
+        59,
+        999,
+    ).getTime();
+
+    // Abaikan transaksi bertanggal masa depan (mis. terjadwal) agar tidak
+    // menggeser hari terakhir dan mereset streak aktif ke 0.
+    const validDates = transactionDates.filter((ts) => ts <= endOfToday);
+    if (validDates.length === 0) {
+        return { current: 0, best: 0, loggedToday: false };
+    }
+
     // ponytail: Set hari unik lalu sort — O(n log n) untuk n transaksi.
     // Kalau dataset tumbuh sampai puluhan ribu, ganti dengan query SQL
     // DISTINCT(date) yang dikelompokkan per hari.
-    const days = Array.from(new Set(transactionDates.map(toDayKey))).sort((a, b) => a - b);
+    const days = Array.from(new Set(validDates.map(toDayKey))).sort((a, b) => a - b);
 
-    const today = toDayKey(now);
     const loggedToday = days[days.length - 1] === today;
 
     // Berhenti kalau jeda >= 2 hari: streak dihitung sampai kemarin saja.
@@ -47,7 +65,7 @@ export function calculateStreak(transactionDates: number[], now: number = Date.n
         cursor -= DAY_MS;
     }
 
-    let best = 0;
+    let best = 1;
     let run = 1;
     for (let i = 1; i < days.length; i++) {
         run = days[i] - days[i - 1] === DAY_MS ? run + 1 : 1;

@@ -7,9 +7,10 @@
 //   - Toast baru menggantikan toast aktif.
 //   - A11y: AnnounceForAccessibility dipanggil dengan pesan toast.
 import React from 'react';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, StyleSheet } from 'react-native';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import { ToastHost, showToast, hideToast, resetToastForTests } from '../../src/components/common/Toast';
+import { useThemeStore } from '../../src/store/useThemeStore';
 
 describe('ToastHost / showToast (T5, CMD-2)', () => {
     let announceSpy: jest.SpyInstance;
@@ -103,5 +104,28 @@ describe('ToastHost / showToast (T5, CMD-2)', () => {
             showToast({ message: 'Pasif saja' });
         });
         expect(queryByTestId('toast-action')).toBeNull();
+    });
+
+    it('tombol Urungkan memakai warna solid berkontras tinggi (bukan rgba transparan)', () => {
+        useThemeStore.setState({ mode: 'light' });
+        const { getByText, rerender } = render(<ToastHost />);
+        act(() => {
+            showToast({ message: 'Tersimpan', actionLabel: 'Urungkan', onAction: jest.fn() });
+        });
+
+        const lightActionStyle = StyleSheet.flatten(getByText('Urungkan').props.style);
+        expect(lightActionStyle.color).toMatch(/^#[0-9a-fA-F]{6}$/);
+
+        act(() => {
+            useThemeStore.setState({ mode: 'dark' });
+        });
+        rerender(<ToastHost />);
+        const darkActionStyle = StyleSheet.flatten(getByText('Urungkan').props.style);
+        expect(darkActionStyle.color).toMatch(/^#[0-9a-fA-F]{6}$/);
+        expect(darkActionStyle.color).not.toBe(lightActionStyle.color);
+
+        act(() => {
+            useThemeStore.setState({ mode: 'light' });
+        });
     });
 });

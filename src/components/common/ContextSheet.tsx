@@ -1,24 +1,25 @@
-// ContextSheet — sheet konteks dari header (PRD §10.1 NAV-3 / NAV-4).
+// ContextSheet — sheet konteks dari header (PRD §10.1 NAV-3 / NAV-4, P1-UI-03c).
 //
-// Sebelumnya Dompet dan Setelan adalah tab dock. Sekarang keduanya reached lewat
+// Sebelumnya Dompet dan Setelan adalah tab dock. Sekarang keduanya dicapai lewat
 // sheet ini (PRD §7.1), supaya dock tab tetap ringkas (4 tab + [+]) tanpa
-// membuat fitur jadi tidak ditemukan — justrusearchable dalam satu tempat.
+// membuat fitur jadi tidak ditemukan.
 //
 // Isi sheet (NAV-4):
-//   1. Ganti profil aktif
-//   2. Ganti dompet aktif
+//   1. Identitas akun aktif (nama + email)
+//   2. Filter dompet aktif ("Semua Dompet" + daftar dompet)
 //   3. Dompet & Berbagi
 //   4. Notifikasi (dengan badge)
 //   5. Setelan
 import React from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { BorderRadius, Spacing } from '../../constants/theme';
 import { FontFamily, FontSize } from '../../constants/typography';
 import { useTheme } from '../../store/useThemeStore';
 import { useAuthStore } from '../../store/useAuthStore';
-import { useProfileStore } from '../../store/useProfileStore';
+import { useWalletStore } from '../../store/useWalletStore';
 import { useNotificationStore } from '../../store/useNotificationStore';
 import { useReducedMotion } from '../../motion';
 import { sheetIn } from '../../motion/presets';
@@ -27,6 +28,11 @@ import Constants from 'expo-constants';
 
 /** Versi aplikasi untuk footer sheet konteks. */
 const APP_VERSION = Constants.expoConfig?.version ?? '1.0.0';
+
+type WalletStoreWithFilter = ReturnType<typeof useWalletStore.getState> & {
+    activeWalletId?: string | null;
+    setActiveWallet?: (walletId: string | null) => void;
+};
 
 interface ContextSheetProps {
     visible: boolean;
@@ -46,17 +52,30 @@ export function ContextSheet({
     onOpenProfile,
 }: ContextSheetProps) {
     const { colors, hapticEnabled } = useTheme();
+    const insets = useSafeAreaInsets();
     const reducedMotion = useReducedMotion();
 
     const user = useAuthStore((state) => state.user);
-    const { profiles, activeProfileId, setActiveProfile } = useProfileStore();
+    const wallets = useWalletStore((state) => state.wallets);
+    const activeWalletId = useWalletStore(
+        (state) => (state as WalletStoreWithFilter).activeWalletId ?? null
+    );
+    const setActiveWallet = useWalletStore(
+        (state) => (state as WalletStoreWithFilter).setActiveWallet
+    );
     const unreadCount = useNotificationStore((state) => state.unreadCount);
 
     const tap = (fn?: () => void) => () => {
         if (hapticEnabled) HapticPattern.tap();
         onClose();
-        // Tutup dulu, baru pindah —，避免 sheet masih terbuka saat transisi.
+        // Tutup dulu, baru pindah agar sheet tidak masih terbuka saat transisi.
         if (fn) setTimeout(fn, 120);
+    };
+
+    const handleSelectWallet = (walletId: string | null) => {
+        if (hapticEnabled) HapticPattern.tap();
+        setActiveWallet?.(walletId);
+        onClose();
     };
 
     // MOT-2: masuk sheet memakai preset bertoken sheetIn() (varian reduced
@@ -108,15 +127,21 @@ export function ContextSheet({
 
                 <Animated.View
                     entering={entrance}
-                    style={[styles.sheet, { backgroundColor: colors.surfaceCard }]}
+                    style={[
+                        styles.sheet,
+                        {
+                            backgroundColor: colors.surfaceCard,
+                            paddingBottom: Math.max(insets.bottom + Spacing.sm, Spacing.lg),
+                        },
+                    ]}
                 >
                     <View style={[styles.handle, { backgroundColor: colors.borderStrong }]} />
 
-                    {/* Identitas profil aktif (NAV-4: ganti profil). */}
+                    {/* Identitas akun aktif. */}
                     <Pressable
                         onPress={tap(onOpenProfile)}
                         accessibilityRole="button"
-                        accessibilityLabel="Ganti profil aktif"
+                        accessibilityLabel="Buka profil akun"
                         style={[styles.identity, { backgroundColor: colors.surfaceInset }]}
                     >
                         <View style={[styles.avatar, { backgroundColor: colors.primaryBg }]}>
@@ -127,39 +152,88 @@ export function ContextSheet({
                                 {user?.name ?? 'Pengguna'}
                             </Text>
                             <Text style={[styles.identitySub, { color: colors.textTertiary }]} numberOfLines={1}>
-                                {profiles.find((p) => p.id === activeProfileId)?.name ?? 'Profil personal'}
+                                {user?.email || 'Kelola profil akun'}
                             </Text>
                         </View>
-                        <MaterialCommunityIcons name="chevron-down" size={18} color={colors.textTertiary} />
+                        <MaterialCommunityIcons name="chevron-right" size={18} color={colors.textTertiary} />
                     </Pressable>
 
-                    {/* Profil lain — PRD G3: konteks aktif selalu terlihat. */}
-                    {profiles.filter((p) => p.id !== activeProfileId).length > 0 ? (
-                        <View style={styles.profileRow}>
-                            {profiles
-                                .filter((p) => p.id !== activeProfileId)
-                                .map((profile) => (
+                    {/* Filter dompet aktif (P1-UI-03c). */}
+                    <View style={styles.walletSection}>
+                        <Text style={[styles.sectionLabel, { color: colors.textTertiary }]}>
+                            Filter dompet aktif
+                        </Text>
+                        <ScrollView
+                            horizontal
+                            showsHorizontalScrollIndicator={false}
+                            contentContainerStyle={styles.walletRow}
+                        >
+                            <Pressable
+                                onPress={() => handleSelectWallet(null)}
+                                accessibilityRole="button"
+                                accessibilityLabel="Filter semua dompet"
+                                accessibilityState={{ selected: activeWalletId === null }}
+                                style={[
+                                    styles.walletChip,
+                                    {
+                                        borderColor: activeWalletId === null ? colors.primary : colors.border,
+                                        backgroundColor:
+                                            activeWalletId === null ? colors.primaryBg : colors.surfaceMuted,
+                                    },
+                                ]}
+                            >
+                                <Text
+                                    style={[
+                                        styles.walletChipText,
+                                        {
+                                            color:
+                                                activeWalletId === null
+                                                    ? colors.primary
+                                                    : colors.textSecondary,
+                                        },
+                                    ]}
+                                    numberOfLines={1}
+                                >
+                                    Semua Dompet
+                                </Text>
+                            </Pressable>
+                            {wallets.map((wallet) => {
+                                const isSelected = activeWalletId === wallet.id;
+                                return (
                                     <Pressable
-                                        key={profile.id}
-                                        onPress={() => {
-                                            if (hapticEnabled) HapticPattern.tap();
-                                            setActiveProfile(profile.id);
-                                            onClose();
-                                        }}
+                                        key={wallet.id}
+                                        onPress={() => handleSelectWallet(wallet.id)}
                                         accessibilityRole="button"
-                                        accessibilityLabel={`Beralih ke profil ${profile.name}`}
+                                        accessibilityLabel={`Pilih dompet ${wallet.name}`}
+                                        accessibilityState={{ selected: isSelected }}
                                         style={[
-                                            styles.profileChip,
-                                            { borderColor: colors.border, backgroundColor: colors.surfaceMuted },
+                                            styles.walletChip,
+                                            {
+                                                borderColor: isSelected ? colors.primary : colors.border,
+                                                backgroundColor: isSelected
+                                                    ? colors.primaryBg
+                                                    : colors.surfaceMuted,
+                                            },
                                         ]}
                                     >
-                                        <Text style={[styles.profileChipText, { color: colors.textSecondary }]} numberOfLines={1}>
-                                            {profile.name}
+                                        <Text
+                                            style={[
+                                                styles.walletChipText,
+                                                {
+                                                    color: isSelected
+                                                        ? colors.primary
+                                                        : colors.textSecondary,
+                                                },
+                                            ]}
+                                            numberOfLines={1}
+                                        >
+                                            {wallet.name}
                                         </Text>
                                     </Pressable>
-                                ))}
-                        </View>
-                    ) : null}
+                                );
+                            })}
+                        </ScrollView>
+                    </View>
 
                     <ScrollView showsVerticalScrollIndicator={false} style={styles.list}>
                         {rows.map((row) => (
@@ -256,12 +330,19 @@ const styles = StyleSheet.create({
         fontFamily: FontFamily.body,
         fontSize: FontSize.caption,
     },
-    profileRow: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: Spacing.sm,
+    walletSection: {
+        gap: Spacing.xs,
     },
-    profileChip: {
+    sectionLabel: {
+        fontFamily: FontFamily.bodyMedium,
+        fontSize: FontSize.caption,
+    },
+    walletRow: {
+        flexDirection: 'row',
+        gap: Spacing.sm,
+        paddingVertical: 2,
+    },
+    walletChip: {
         paddingHorizontal: Spacing.md,
         paddingVertical: 8,
         borderRadius: BorderRadius.full,
@@ -269,7 +350,7 @@ const styles = StyleSheet.create({
         minHeight: 36,
         justifyContent: 'center',
     },
-    profileChipText: {
+    walletChipText: {
         fontFamily: FontFamily.bodyMedium,
         fontSize: FontSize.caption,
     },

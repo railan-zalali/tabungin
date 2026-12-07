@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { useNavigation } from '@react-navigation/native';
+import { NavigationRouteContext, useNavigation, type RouteProp } from '@react-navigation/native';
 import { AppScreenHeader } from '../../components/common/AppScreenHeader';
 import { ScreenShell } from '../../components/common/ScreenShell';
 import { SegmentedControl } from '../../components/common/SegmentedControl';
@@ -9,7 +9,7 @@ import { SavingListScreen } from '../saving/SavingListScreen';
 import { DebtListScreen } from '../debt/DebtListScreen';
 import { BudgetScreen } from '../budget/BudgetScreen';
 import { useReducedMotion, fadeSwap, fadeSwapOut } from '../../motion';
-import type { TargetNavigationProp } from '../../types/navigation';
+import type { TargetNavigationProp, TargetSegment, TargetStackParamList } from '../../types/navigation';
 
 /**
  * Tab Target — satu pintu untuk tiga domain yang sebelumnya tersebar
@@ -21,8 +21,6 @@ import type { TargetNavigationProp } from '../../types/navigation';
  * Ketiga daftar dirender dalam mode `embedded`: header dan shell Provided oleh
  * layar ini, sehingga tidak ada dua header bertumpuk.
  */
-type TargetSegment = 'savings' | 'debts' | 'budget';
-
 const SEGMENTS: { id: TargetSegment; label: string }[] = [
     { id: 'savings', label: 'Tabungan' },
     { id: 'debts', label: 'Utang & Piutang' },
@@ -31,10 +29,20 @@ const SEGMENTS: { id: TargetSegment; label: string }[] = [
 
 export function TargetsScreen() {
     const navigation = useNavigation<TargetNavigationProp<'TargetHub'>>();
+    const route = useContext(NavigationRouteContext) as
+        | RouteProp<TargetStackParamList, 'TargetHub'>
+        | undefined;
+    const initialSegment = route?.params?.initialSegment;
     const reducedMotion = useReducedMotion();
-    const [segment, setSegment] = useState<TargetSegment>('savings');
+    const [segment, setSegment] = useState<TargetSegment>(initialSegment ?? 'savings');
     // Sinyal untuk membuka form budget (lihat `BudgetScreen.createSignal`).
     const [budgetCreateSignal, setBudgetCreateSignal] = useState(0);
+
+    useEffect(() => {
+        if (initialSegment) {
+            setSegment(initialSegment);
+        }
+    }, [initialSegment]);
 
     const transition = fadeSwap({ reduced: reducedMotion });
 

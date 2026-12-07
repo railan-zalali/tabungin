@@ -1,10 +1,10 @@
-// Unit test untuk sistem motion (PRD-v3 §6.1).
+// Unit test untuk sistem motion (PRD-v3 §6.1 / v4 P0-UI-01).
 //
 // Cakupan:
 //   - Token tersedia dan konsisten dengan `constants/theme.ts`
 //   - `useReducedMotion` mengembalikan boolean
-//   - API surface `useMasterTimeline` (unit penuh: masterTimeline.test.ts)
-//   - Namespace `motion` menyediakan semua helper + preset v3
+//   - `useShake` aman dipicu & di-reset tanpa mutasi ref di worklet
+//   - Namespace `motion` menyediakan semua helper + preset v3 (tanpa masterTimeline)
 import { renderHook } from '@testing-library/react-native';
 import {
     motion,
@@ -29,18 +29,25 @@ describe('Motion module (PRD-v3 §6.1)', () => {
         expect(typeof result.current).toBe('boolean');
     });
 
-    it('motion namespace menyediakan semua helper', () => {
+    it('motion namespace menyediakan semua helper tanpa masterTimeline', () => {
         expect(typeof motion.useReducedMotion).toBe('function');
         expect(typeof motion.useShake).toBe('function');
         expect(typeof motion.useCountUp).toBe('function');
         expect(typeof motion.usePressScale).toBe('function');
-        // MOT-1: pengganti createTimeline berbasis setTimeout (dihapus).
-        expect(typeof motion.useMasterTimeline).toBe('function');
-        expect(typeof motion.useTimelineTransform).toBe('function');
+        expect('useMasterTimeline' in motion).toBe(false);
+        expect('useTimelineTransform' in motion).toBe(false);
         expect(motion.tokens).toBeDefined();
         expect(motion.ease.enter).toBeDefined();
         expect(motion.ease.exit).toBeDefined();
         expect(motion.ease.move).toBeDefined();
+    });
+
+    it('useShake dapat dipicu dan di-reset ulang dengan aman', () => {
+        const { result } = renderHook(() => motion.useShake());
+        expect(result.current.offset.value).toBe(0);
+        result.current.trigger();
+        result.current.reset();
+        expect(result.current.offset.value).toBe(0);
     });
 
     it('motion namespace menyediakan preset v3 (MOT-2)', () => {

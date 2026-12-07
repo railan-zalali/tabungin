@@ -1,5 +1,5 @@
 // Root navigator — menentukan apakah onboarding / auth / main
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
     View,
     Text,
@@ -26,10 +26,8 @@ import { LoginScreen } from '../screens/auth/LoginScreen';
 import { RegisterScreen } from '../screens/auth/RegisterScreen';
 import { ForgotPasswordScreen } from '../screens/auth/ForgotPasswordScreen';
 import { TabNavigator } from './TabNavigator';
-import { SavingStackNavigator } from './SavingStackNavigator';
 import { WalletStackNavigator } from './WalletStackNavigator';
 import { SettingsStackNavigator } from './SettingsStackNavigator';
-import { BudgetScreen } from '../screens/budget/BudgetScreen';
 import { InsightDetailScreen } from '../screens/insight/InsightDetailScreen';
 import { withScreenErrorBoundary } from '../components/common/AppErrorBoundary';
 
@@ -43,8 +41,6 @@ const Screen = {
     Register: withScreenErrorBoundary(RegisterScreen),
     ForgotPassword: withScreenErrorBoundary(ForgotPasswordScreen),
     Main: TabNavigator,
-    Budget: withScreenErrorBoundary(BudgetScreen),
-    Savings: SavingStackNavigator,
     InsightDetail: withScreenErrorBoundary(InsightDetailScreen),
     // PRD §7.1: dipindah dari dock tab ke root stack, tetap satu instans saja
     // (NAV-6) supaya tidak ada route ganda untuk layar dompet.
@@ -88,51 +84,78 @@ export function RootNavigator() {
 
     const [isUnlocked, setIsUnlocked] = useState(false);
     const [isAuthenticating, setIsAuthenticating] = useState(false);
-    // Ref agar listener AppState tidak perlu subscribe ulang setiap
-    // isAuthenticating berubah, dan tidak mengunci di tengah prompt biometrik.
+    // Ref agar listener AppState tidak perlu subscribe ulang setiap state
+    // berubah, tidak mengunci di tengah prompt biometrik, dan hanya memicu
+    // auto-prompt 1× per siklus kunci (mencegah infinite loop saat gagal/batal).
     const isAuthenticatingRef = useRef(false);
+    const hasPromptedForLockRef = useRef(false);
+    const isUnlockedRef = useRef(isUnlocked);
+    isUnlockedRef.current = isUnlocked;
+
+    const triggerBiometricUnlock = useCallback(async () => {
+        if (isAuthenticatingRef.current) return;
+        isAuthenticatingRef.current = true;
+        setIsAuthenticating(true);
+        try {
+            const success = await authenticateWithBiometric();
+            if (success) {
+                setIsUnlocked(true);
+            }
+        } finally {
+            isAuthenticatingRef.current = false;
+            setIsAuthenticating(false);
+        }
+    }, [authenticateWithBiometric]);
 
     useEffect(() => {
         loadSession();
     }, [loadSession]);
 
     // Kunci ulang saat app tidak lagi aktif (background / app switcher /
-    // Control Center). Tanpa ini app terbuka selamanya setelah unlock pertama.
+    // Control Center). Reset flag prompt supaya saat kembali aktif prompt
+    // dijalankan tepat 1× untuk siklus kunci baru.
     useEffect(() => {
         if (!isLoggedIn || !biometricEnabled) return;
 
         const handleAppStateChange = (state: AppStateStatus) => {
-            if (state !== 'background' && state !== 'inactive') return;
-            if (isAuthenticatingRef.current) return;
-            setIsUnlocked(false);
+            if (state === 'background' || state === 'inactive') {
+                if (isAuthenticatingRef.current) return;
+                hasPromptedForLockRef.current = false;
+                setIsUnlocked(false);
+                return;
+            }
+
+            if (state === 'active' && !isUnlockedRef.current && !hasPromptedForLockRef.current) {
+                hasPromptedForLockRef.current = true;
+                triggerBiometricUnlock();
+            }
         };
 
         const subscription = AppState.addEventListener('change', handleAppStateChange);
         return () => subscription.remove();
-    }, [isLoggedIn, biometricEnabled]);
+    }, [isLoggedIn, biometricEnabled, triggerBiometricUnlock]);
 
     useEffect(() => {
+        // Tunggu loadSession selesai agar biometricEnabled dari SecureStore
+        // tidak ter-bypass saat cold start.
+        if (isLoading) return;
+
         // Jika tidak login, atau tidak menggunakan biometrik, otomatis unlock
         if (!isLoggedIn || !biometricEnabled) {
+            hasPromptedForLockRef.current = false;
             setIsUnlocked(true);
             return;
         }
 
-        // Kalau login, biometrik aktif, dan belum unlock, coba autentikasi
-        if (isLoggedIn && biometricEnabled && !isUnlocked && !isAuthenticating) {
-            const auth = async () => {
-                setIsAuthenticating(true);
-                isAuthenticatingRef.current = true;
-                const success = await authenticateWithBiometric();
-                if (success) {
-                    setIsUnlocked(true);
-                }
-                setIsAuthenticating(false);
-                isAuthenticatingRef.current = false;
-            };
-            auth();
+        // Auto-prompt tepat 1× per siklus kunci saat app aktif. Jangan masukkan
+        // `isAuthenticating` ke deps agar kegagalan/pembatalan tidak looping.
+        const isBackgrounded =
+            AppState.currentState === 'background' || AppState.currentState === 'inactive';
+        if (!isUnlocked && !hasPromptedForLockRef.current && !isBackgrounded) {
+            hasPromptedForLockRef.current = true;
+            triggerBiometricUnlock();
         }
-    }, [isLoggedIn, biometricEnabled, isUnlocked, isAuthenticating, authenticateWithBiometric]);
+    }, [isLoading, isLoggedIn, biometricEnabled, isUnlocked, triggerBiometricUnlock]);
 
     if (isLoading) {
         return (
@@ -156,14 +179,8 @@ export function RootNavigator() {
                 </Text>
                 <TouchableOpacity
                     style={[styles.unlockButton, { backgroundColor: colors.primary }]}
-                    onPress={async () => {
-                        setIsAuthenticating(true);
-                        isAuthenticatingRef.current = true;
-                        const success = await authenticateWithBiometric();
-                        if (success) setIsUnlocked(true);
-                        setIsAuthenticating(false);
-                        isAuthenticatingRef.current = false;
-                    }}
+                    onPress={triggerBiometricUnlock}
+                    disabled={isAuthenticating}
                     accessibilityRole="button"
                     accessibilityLabel="Buka aplikasi dengan biometrik"
                 >
@@ -206,8 +223,6 @@ export function RootNavigator() {
             ) : (
                 <>
                     <Stack.Screen name="Main" component={Screen.Main} />
-                    <Stack.Screen name="Budget" component={Screen.Budget} />
-                    <Stack.Screen name="Savings" component={Screen.Savings} />
                     <Stack.Screen name="InsightDetail" component={Screen.InsightDetail} />
                     <Stack.Screen name="Wallets" component={Screen.Wallets} />
                     <Stack.Screen name="Settings" component={Screen.Settings} />

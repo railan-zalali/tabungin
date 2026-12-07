@@ -4,17 +4,39 @@
 // tab, menggantikan posisi anggaran di Setelan (temuan U3).
 import React from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
-import { NavigationContainer } from '@react-navigation/native';
+import { NavigationContainer, NavigationRouteContext } from '@react-navigation/native';
 import { TargetsScreen } from '../../src/screens/target/TargetsScreen';
 import { withScreenErrorBoundary } from '../../src/components/common/AppErrorBoundary';
+import type { TargetSegment } from '../../src/types/navigation';
 
-function renderTargets() {
+function renderTargets(initialSegment?: TargetSegment) {
     const Screen = withScreenErrorBoundary(TargetsScreen);
-    return render(
-        <NavigationContainer>
-            <Screen />
-        </NavigationContainer>
-    );
+    const route = initialSegment
+        ? { key: 'TargetHub-test', name: 'TargetHub', params: { initialSegment } }
+        : undefined;
+
+    const buildTree = (nextSegment?: TargetSegment) => {
+        const nextRoute = nextSegment
+            ? { key: 'TargetHub-test', name: 'TargetHub', params: { initialSegment: nextSegment } }
+            : undefined;
+        return (
+            <NavigationContainer>
+                {nextRoute ? (
+                    <NavigationRouteContext.Provider value={nextRoute as any}>
+                        <Screen />
+                    </NavigationRouteContext.Provider>
+                ) : (
+                    <Screen />
+                )}
+            </NavigationContainer>
+        );
+    };
+
+    const result = render(buildTree(route?.params?.initialSegment));
+    return {
+        ...result,
+        rerenderWithSegment: (nextSegment: TargetSegment) => result.rerender(buildTree(nextSegment)),
+    };
 }
 
 describe('TargetsScreen (TGT-1)', () => {
@@ -48,5 +70,26 @@ describe('TargetsScreen (TGT-1)', () => {
         const { getByText, getByLabelText } = renderTargets();
         fireEvent.press(getByText('Anggaran'));
         expect(getByLabelText('Buat budget baru')).toBeTruthy();
+    });
+
+    it('membuka segmen Anggaran langsung saat initialSegment="budget"', () => {
+        const { getByLabelText } = renderTargets('budget');
+        expect(getByLabelText('Buat budget baru')).toBeTruthy();
+    });
+
+    it('membuka segmen Utang & Piutang langsung saat initialSegment="debts"', () => {
+        const { getByLabelText } = renderTargets('debts');
+        expect(getByLabelText('Catat utang')).toBeTruthy();
+    });
+
+    it('memperbarui segmen aktif ketika route.params.initialSegment berubah', () => {
+        const { getByLabelText, rerenderWithSegment } = renderTargets('savings');
+        expect(getByLabelText('Buat target')).toBeTruthy();
+
+        rerenderWithSegment('budget');
+        expect(getByLabelText('Buat budget baru')).toBeTruthy();
+
+        rerenderWithSegment('debts');
+        expect(getByLabelText('Catat utang')).toBeTruthy();
     });
 });

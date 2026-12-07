@@ -53,6 +53,21 @@ describe('calculateStreak', () => {
         const result = calculateStreak([day(-2), day(0), day(-1)], NOW);
         expect(result.current).toBe(3);
     });
+
+    it('mengabaikan transaksi bertanggal masa depan agar tidak mereset current ke 0', () => {
+        const result = calculateStreak([day(-2), day(-1), day(0), day(3), day(10)], NOW);
+        expect(result).toEqual({ current: 3, best: 3, loggedToday: true });
+    });
+
+    it('nol bila semua transaksi bertanggal masa depan', () => {
+        const result = calculateStreak([day(1), day(5)], NOW);
+        expect(result).toEqual({ current: 0, best: 0, loggedToday: false });
+    });
+
+    it('melaporkan best = 1 untuk riwayat satu hari di masa lalu', () => {
+        const result = calculateStreak([day(-10)], NOW);
+        expect(result).toEqual({ current: 0, best: 1, loggedToday: false });
+    });
 });
 
 describe('formatStreakLabel', () => {

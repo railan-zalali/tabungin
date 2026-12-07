@@ -13,7 +13,6 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useNavigation, type CompositeNavigationProp } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { BorderRadius } from '../../constants/theme';
 import { FontSize, Typography } from '../../constants/typography';
 import { useScreenLayout } from '../../hooks/useScreenLayout';
 import { INSIGHT_WINDOW_MONTHS, useInsights } from '../../hooks/useInsights';
@@ -25,7 +24,12 @@ import { InsightCard } from '../../components/common/InsightCard';
 import { ScreenShell } from '../../components/common/ScreenShell';
 import { SectionHeader } from '../../components/common/SectionHeader';
 import { Skeleton } from '../../components/common/SkeletonLoader';
-import { INSIGHT_EXPLANATIONS } from '../../utils/insightExplain';
+import { INSIGHT_EXPLANATIONS, type InsightExplanation } from '../../utils/insightExplain';
+
+const FALLBACK_EXPLANATION: InsightExplanation = {
+    meaning: 'Insight ini dirangkum dari pola transaksi kamu dalam beberapa bulan terakhir.',
+    action: 'Tinjau rincian laporan untuk memastikan arus kas tetap sesuai rencanamu.',
+};
 
 // Root-stack screen yang boleh melompat ke tab Report tanpa harus melewati
 // `navigate('Main', { screen })` — composite membuat keduanya type-safe.
@@ -81,16 +85,18 @@ export function InsightDetailScreen() {
                     />
                 ) : (
                     <View style={styles.stack}>
-                        {insights.map((insight) => (
-                            <View key={insight.id} style={styles.insightItem}>
-                                <InsightCard insight={insight} />
-                                <ExplanationBlock label="Apa artinya" text={INSIGHT_EXPLANATIONS[insight.id].meaning} />
-                                <ExplanationBlock
-                                    label="Yang bisa dilakukan"
-                                    text={INSIGHT_EXPLANATIONS[insight.id].action}
-                                />
-                            </View>
-                        ))}
+                        {insights.map((insight) => {
+                            const explanation = INSIGHT_EXPLANATIONS[insight.id] ?? FALLBACK_EXPLANATION;
+                            return (
+                                <View key={insight.id} style={styles.insightItem}>
+                                    <InsightCard insight={insight} />
+                                    <View style={styles.explanationGroup}>
+                                        <ExplanationBlock label="Apa artinya" text={explanation.meaning} />
+                                        <ExplanationBlock label="Yang bisa dilakukan" text={explanation.action} />
+                                    </View>
+                                </View>
+                            );
+                        })}
                     </View>
                 )}
 
@@ -118,11 +124,10 @@ const getStyles = (
         },
         insightItem: {
             gap: 10,
-            backgroundColor: colors.panelSurface,
-            borderWidth: 1,
-            borderColor: colors.border,
-            borderRadius: BorderRadius['4xl'],
-            padding: 16,
+        },
+        explanationGroup: {
+            gap: 10,
+            paddingHorizontal: 6,
         },
         explanation: {
             gap: 4,

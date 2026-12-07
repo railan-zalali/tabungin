@@ -13,6 +13,11 @@ import {
 } from '../../src/database/debtQueries';
 import { useProfileStore } from '../../src/store/useProfileStore';
 import { useAuthStore } from '../../src/store/useAuthStore';
+import { getInitializedDatabase } from '../../src/database/schema';
+
+jest.mock('../../src/database/schema', () => ({
+    getInitializedDatabase: jest.fn(),
+}));
 
 jest.mock('../../src/database/debtQueries', () => ({
     fetchDebts: jest.fn(),
@@ -252,5 +257,42 @@ describe('removePayment', () => {
         expect(mockFetchDebtPayments).toHaveBeenCalledWith('d1');
         expect(mockFetchDebts).toHaveBeenCalled();
         expect(mockFetchDebtSummary).toHaveBeenCalled();
+    });
+});
+
+describe('fetchDebtSummary query accuracy', () => {
+    const actualDebtQueries = jest.requireActual<typeof import('../../src/database/debtQueries')>(
+        '../../src/database/debtQueries',
+    );
+    const mockGetDb = getInitializedDatabase as jest.Mock;
+
+    it('menghitung COUNT(*) aktual dan hanya menjumlahkan remaining_amount untuk status active', async () => {
+        const mockGetAllAsync = jest.fn().mockResolvedValue([
+            { type: 'debt', status: 'active', count: 3, total: 1_500_000 },
+            { type: 'receivable', status: 'active', count: 2, total: 800_000 },
+            // Baris paid/cancelled tidak boleh ikut ke totalDebt / totalReceivable
+            { type: 'debt', status: 'paid', count: 4, total: 250_000 },
+            { type: 'receivable', status: 'cancelled', count: 1, total: 999_000 },
+        ]);
+        const mockGetFirstAsync = jest.fn().mockResolvedValue({ count: 2 });
+
+        mockGetDb.mockResolvedValue({
+            getAllAsync: mockGetAllAsync,
+            getFirstAsync: mockGetFirstAsync,
+        });
+
+        const result = await actualDebtQueries.fetchDebtSummary('p1');
+
+        expect(mockGetAllAsync).toHaveBeenCalledWith(
+            expect.stringContaining('COUNT(*) as count'),
+            ['p1'],
+        );
+        expect(result).toEqual({
+            totalDebt: 1_500_000,
+            totalReceivable: 800_000,
+            activeCount: 5,
+            paidCount: 4,
+            overdueCount: 2,
+        });
     });
 });

@@ -97,4 +97,24 @@ describe('InsightDetailScreen', () => {
 
         expect(navigation.goBack).toHaveBeenCalled();
     });
+
+    it('menampilkan penjelasan fallback yang aman untuk id insight tidak dikenal', () => {
+        useInsightsMock.mockReturnValue({
+            insights: [
+                insight({
+                    id: 'unknown-insight-id' as Insight['id'],
+                    title: 'Insight baru',
+                    description: 'Deskripsi insight eksperimental.',
+                }),
+            ],
+            isLoading: false,
+            refresh: jest.fn(),
+        });
+
+        const { getByText } = render(<InsightDetailScreen />);
+
+        expect(getByText('Insight baru')).toBeTruthy();
+        expect(getByText('Apa artinya')).toBeTruthy();
+        expect(getByText('Yang bisa dilakukan')).toBeTruthy();
+    });
 });

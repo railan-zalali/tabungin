@@ -5,8 +5,15 @@ import {
     getGoalComputedMeta,
     getSharingActivityLabel,
     getSharingActivityDescription,
+    summarizeGoalContributors,
+    resolveGoalRole,
+    getGoalRoleLabel,
+    canContributeToGoal,
+    canEditGoal,
+    canDeleteGoal,
+    type GoalRoleWallet,
 } from '../../src/utils/goalSharing';
-import type { SavingGoal, GoalSharingMember, GoalSharingActivity } from '../../src/types/saving';
+import type { SavingGoal, SavingLog, GoalSharingMember, GoalSharingActivity } from '../../src/types/saving';
 import type { Wallet } from '../../src/database/walletQueries';
 
 const personalGoal = { id: 'g1', profile_id: 'p1', wallet_id: null } as unknown as SavingGoal;
@@ -131,5 +138,135 @@ describe('getSharingActivityLabel / Description', () => {
             performed_by: undefined,
         } as unknown as GoalSharingActivity);
         expect(result).toContain('Sistem');
+    });
+});
+
+describe('summarizeGoalContributors', () => {
+    const makeLog = (overrides: Partial<SavingLog>): SavingLog => ({
+        id: 'l1',
+        goal_id: 'g1',
+        amount: 100000,
+        note: null,
+        actor_name: 'Andi',
+        date: 1,
+        created_at: 1,
+        ...overrides,
+    });
+
+    it('returns empty list when there are no positive deposits', () => {
+        expect(summarizeGoalContributors([])).toEqual([]);
+        expect(
+            summarizeGoalContributors([
+                makeLog({ id: 'l1', amount: -50000, actor_name: 'Andi' }),
+                makeLog({ id: 'l2', amount: 0, actor_name: 'Budi' }),
+            ]),
+        ).toEqual([]);
+    });
+
+    it('aggregates multiple contributors, ignores withdrawals, sorts descending, and sums percentages cleanly', () => {
+        const summary = summarizeGoalContributors([
+            makeLog({ id: 'l1', amount: 200000, actor_name: 'Budi' }),
+            makeLog({ id: 'l2', amount: 500000, actor_name: 'Andi' }),
+            makeLog({ id: 'l3', amount: -100000, actor_name: 'Andi' }),
+            makeLog({ id: 'l4', amount: 300000, actor_name: 'Budi' }),
+            makeLog({ id: 'l5', amount: 250000, actor_name: 'Andi' }),
+        ]);
+
+        expect(summary).toEqual([
+            { actorName: 'Andi', totalAmount: 750000, count: 2, percentage: 60 },
+            { actorName: 'Budi', totalAmount: 500000, count: 2, percentage: 40 },
+        ]);
+        expect(summary.reduce((sum, item) => sum + item.percentage, 0)).toBe(100);
+    });
+
+    it('falls back to Kamu when actor_name is missing or blank', () => {
+        const summary = summarizeGoalContributors([
+            makeLog({ id: 'l1', amount: 100000, actor_name: null }),
+            makeLog({ id: 'l2', amount: 150000, actor_name: '   ' }),
+            makeLog({ id: 'l3', amount: 250000, actor_name: undefined }),
+        ]);
+
+        expect(summary).toEqual([
+            { actorName: 'Kamu', totalAmount: 500000, count: 3, percentage: 100 },
+        ]);
+    });
+
+    it('distributes rounded percentages cleanly to total 100 for uneven splits', () => {
+        const summary = summarizeGoalContributors([
+            makeLog({ id: 'l1', amount: 100000, actor_name: 'Andi' }),
+            makeLog({ id: 'l2', amount: 100000, actor_name: 'Budi' }),
+            makeLog({ id: 'l3', amount: 100000, actor_name: 'Citra' }),
+        ]);
+
+        expect(summary).toHaveLength(3);
+        expect(summary.reduce((sum, item) => sum + item.percentage, 0)).toBe(100);
+        expect(summary.map((item) => item.percentage)).toEqual([34, 33, 33]);
+    });
+});
+
+describe('resolveGoalRole & permission helpers', () => {
+    it('resolves owner for personal goal and own wallet', () => {
+        expect(resolveGoalRole(personalGoal, [ownWallet], 'owner@mail.com')).toBe('owner');
+        expect(resolveGoalRole(walletGoal, [ownWallet], 'owner@mail.com')).toBe('owner');
+    });
+
+    it('resolves owner, editor, and viewer from wallet members (case-insensitive, active only)', () => {
+        const sharedWallet = {
+            ...ownWallet,
+            members: [
+                { user_email: 'owner@mail.com', role: 'owner' as const, status: 'active' as const },
+                { user_email: 'editor@mail.com', role: 'editor' as const, status: 'active' as const },
+                { user_email: 'viewer@mail.com', role: 'viewer' as const, status: 'active' as const },
+                { user_email: 'pending@mail.com', role: 'viewer' as const, status: 'pending' as const },
+            ],
+        } as GoalRoleWallet;
+
+        expect(resolveGoalRole(walletGoal, [sharedWallet], 'OWNER@mail.com')).toBe('owner');
+        expect(resolveGoalRole(walletGoal, [sharedWallet], 'editor@mail.com')).toBe('editor');
+        expect(resolveGoalRole(walletGoal, [sharedWallet], 'viewer@mail.com')).toBe('viewer');
+        expect(resolveGoalRole(walletGoal, [sharedWallet], 'pending@mail.com')).toBe('owner');
+    });
+
+    it('resolves role from explicit wallet.role fallback', () => {
+        expect(
+            resolveGoalRole(walletGoal, [{ ...ownWallet, role: 'viewer' } as GoalRoleWallet], 'u@mail.com'),
+        ).toBe('viewer');
+        expect(
+            resolveGoalRole(walletGoal, [{ ...ownWallet, role: 'editor' } as GoalRoleWallet], 'u@mail.com'),
+        ).toBe('editor');
+        expect(
+            resolveGoalRole(walletGoal, [{ ...ownWallet, role: 'owner' } as GoalRoleWallet], 'u@mail.com'),
+        ).toBe('owner');
+    });
+
+    it('resolves role from direct sharingMembers permission_level', () => {
+        const members: GoalSharingMember[] = [
+            { user_email: 'viewer@mail.com', shared_by: 'o', shared_at: 1, permission_level: 'read_only' },
+            { user_email: 'editor@mail.com', shared_by: 'o', shared_at: 1, permission_level: 'read_write' },
+            { user_email: 'admin@mail.com', shared_by: 'o', shared_at: 1, permission_level: 'admin' },
+        ];
+
+        expect(resolveGoalRole(personalGoal, [], 'viewer@mail.com', { sharingMembers: members })).toBe('viewer');
+        expect(resolveGoalRole(personalGoal, [], 'editor@mail.com', { sharingMembers: members })).toBe('editor');
+        expect(resolveGoalRole(personalGoal, [], 'admin@mail.com', { sharingMembers: members })).toBe('editor');
+        expect(resolveGoalRole(personalGoal, [], 'owner@mail.com', { sharingMembers: members })).toBe('owner');
+    });
+
+    it('returns localized labels and enforces owner/editor/viewer permissions', () => {
+        expect(getGoalRoleLabel('owner')).toBe('Pemilik');
+        expect(getGoalRoleLabel('editor')).toBe('Editor');
+        expect(getGoalRoleLabel('viewer')).toBe('Hanya Lihat');
+
+        expect(canContributeToGoal('owner')).toBe(true);
+        expect(canEditGoal('owner')).toBe(true);
+        expect(canDeleteGoal('owner')).toBe(true);
+
+        expect(canContributeToGoal('editor')).toBe(true);
+        expect(canEditGoal('editor')).toBe(true);
+        expect(canDeleteGoal('editor')).toBe(false);
+
+        expect(canContributeToGoal('viewer')).toBe(false);
+        expect(canEditGoal('viewer')).toBe(false);
+        expect(canDeleteGoal('viewer')).toBe(false);
     });
 });

@@ -16,16 +16,34 @@ export interface Notification {
   created_at: number;
 }
 
+function parseNotificationData(raw: unknown): any {
+  if (raw == null) return {};
+  if (typeof raw !== 'string') return raw;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
+
 // Local queries
 export async function fetchLocalNotifications(userId: string, limit: number = 50): Promise<Notification[]> {
   const db = await getInitializedDatabase();
-  return db.getAllAsync<Notification>(
+  const rows = await db.getAllAsync<
+    Omit<Notification, 'is_read' | 'data'> & { is_read: number | boolean; data: unknown }
+  >(
     `SELECT * FROM notifications
      WHERE user_id = ?
      ORDER BY created_at DESC
      LIMIT ?`,
     [userId, limit]
   );
+
+  return rows.map((row) => ({
+    ...row,
+    data: parseNotificationData(row.data),
+    is_read: Boolean(row.is_read),
+  }));
 }
 
 export async function fetchUnreadCount(userId: string): Promise<number> {
@@ -62,16 +80,18 @@ export async function deleteNotification(notificationId: string): Promise<void> 
   );
 }
 
-export async function insertNotification(notification: Omit<Notification, 'id' | 'created_at'>): Promise<Notification> {
+export async function insertNotification(
+  notification: Omit<Notification, 'id' | 'created_at'> & { id?: string; created_at?: number },
+): Promise<Notification> {
   const db = await getInitializedDatabase();
-  const id = uuidv4();
-  const now = Date.now();
+  const id = notification.id ?? uuidv4();
+  const now = notification.created_at ?? Date.now();
 
   await db.runAsync(
     `INSERT INTO notifications (id, user_id, type, title, body, data, is_read, created_at, sync_status)
      VALUES (?, ?, ?, ?, ?, ?, 0, ?, 'synced')`,
     [id, notification.user_id, notification.type, notification.title, notification.body,
-     JSON.stringify(notification.data), now]
+     JSON.stringify(notification.data ?? {}), now]
   );
 
   return { ...notification, id, created_at: now };
@@ -96,16 +116,18 @@ export async function syncRemoteNotifications(userId: string): Promise<void> {
          (id, user_id, type, title, body, data, is_read, created_at, sync_status)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'synced')`,
         [notif.id, notif.user_id, notif.type, notif.title, notif.body,
-         JSON.stringify(notif.data), notif.is_read, notif.created_at]
+         JSON.stringify(notif.data ?? {}), notif.is_read ? 1 : 0, notif.created_at]
       );
     }
   });
 }
 
 // Remote operations
-export async function createRemoteNotification(notification: Omit<Notification, 'id' | 'created_at'>): Promise<void> {
-  const id = uuidv4();
-  const now = Date.now();
+export async function createRemoteNotification(
+  notification: Omit<Notification, 'id' | 'created_at'> & { id?: string; created_at?: number },
+): Promise<void> {
+  const id = notification.id ?? uuidv4();
+  const now = notification.created_at ?? Date.now();
 
   await supabase.from('notifications').insert({
     id,

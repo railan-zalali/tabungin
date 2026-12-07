@@ -3,7 +3,7 @@
 // Menampilkan garis arus kas masuk/keluar untuk rentang 7H / 30H / 90H.
 // Indikator segmen aktif memakai preset `fadeSwap` (MOT-2) supaya terasa
 // "Flip" (PRD §9.3 #5) dengan varian reduced-motion.
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AccessibilityInfo, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -16,6 +16,7 @@ import { FontFamily, FontSize } from '../../constants/typography';
 import { useTheme } from '../../store/useThemeStore';
 import { useScreenLayout } from '../../hooks/useScreenLayout';
 import { formatRupiahShort } from '../../utils/currency';
+import { fetchCashflowSeries, type CashflowRow } from '../../database/transactionQueries';
 import type { Transaction } from '../../types/transaction';
 
 export type CashflowRange = '7H' | '30H' | '90H';
@@ -35,6 +36,8 @@ export interface CashflowPoint {
 
 interface SparklineBentoTileProps {
     transactions: Transaction[];
+    /** Filter dompet aktif (null/undefined = semua dompet). */
+    walletId?: string | null;
     /** Rentang aktif. Dikelola pemanggil (state di screen). */
     range: CashflowRange;
     onChangeRange?: (range: CashflowRange) => void;
@@ -44,15 +47,10 @@ interface SparklineBentoTileProps {
 }
 
 /**
- * Hitung net arus kas per bucket waktu dari daftar transaksi.
- *
- * `recentTransactions` sengaja dipakai apa adanya (PRD §12.1: presentation
- * layer saja, tanpa query database baru). Karena itu hasilnya adalah tren
- * "dari transaksi yang termuat", bukan agregasi total — label tile
- * mengatakannya secara eksplisit agar tidak menyesatkan.
+ * Hitung net arus kas per bucket waktu dari daftar transaksi / deret SQLite.
  */
 export function buildCashflowSeries(
-    transactions: Transaction[],
+    transactions: Array<Pick<Transaction, 'type' | 'amount' | 'date'>>,
     range: CashflowRange,
     bucketCount: number
 ): CashflowPoint[] {
@@ -69,6 +67,7 @@ export function buildCashflowSeries(
 
     for (const tx of transactions) {
         if (tx.date < from || tx.date > now) continue;
+        if (tx.type !== 'income' && tx.type !== 'expense') continue;
         const index = Math.min(
             bucketCount - 1,
             Math.max(0, Math.floor((tx.date - from) / bucketMs))
@@ -84,6 +83,7 @@ export function buildCashflowSeries(
 
 export function SparklineBentoTile({
     transactions,
+    walletId,
     range,
     onChangeRange,
     onPress,
@@ -93,35 +93,61 @@ export function SparklineBentoTile({
     const { horizontalPadding } = useScreenLayout();
     const { width: windowWidth } = useWindowDimensions();
     const reducedMotion = useReducedMotion();
+    const [dbSeries, setDbSeries] = useState<CashflowRow[] | null>(null);
+
+    useEffect(() => {
+        let cancelled = false;
+        const days = RANGE_DAYS[range];
+        fetchCashflowSeries(days, walletId)
+            .then((rows) => {
+                if (!cancelled) {
+                    setDbSeries(rows);
+                }
+            })
+            .catch(() => {
+                if (!cancelled) {
+                    setDbSeries(null);
+                }
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [range, walletId, transactions]);
+
+    // Gunakan deret SQLite 7H/30H/90H penuh agar akurat; fallback ke prop
+    // `transactions` saat DB belum terinisialisasi atau kosong di unit test.
+    const sourceTransactions = useMemo(() => {
+        if (dbSeries !== null && (dbSeries.length > 0 || transactions.length === 0 || Boolean(walletId))) {
+            return dbSeries;
+        }
+        return transactions;
+    }, [dbSeries, transactions, walletId]);
 
     // Lebar sparkline mengikuti lebar ubin (span 2) dikurangi padding tile.
     const chartWidth = Math.max(120, windowWidth - horizontalPadding * 2 - Spacing.base * 2);
     const bucketCount = range === '7H' ? 7 : range === '30H' ? 15 : 12;
 
     const series = useMemo(
-        () => buildCashflowSeries(transactions, range, bucketCount),
-        [bucketCount, range, transactions]
+        () => buildCashflowSeries(sourceTransactions, range, bucketCount),
+        [bucketCount, range, sourceTransactions]
     );
 
     const values = useMemo(() => series.map((p) => p.net), [series]);
 
     // HOME-5/A11Y: legenda "Masuk / Keluar" wajib mencerminkan RENTANG AKTIF,
-    // bukan seluruh `recentTransactions` (dulu dihitung dari semua data —
-    // tidak sinkron dengan sparkline di bawahnya). Karena rentangnya sama
-    // dengan `buildCashflowSeries` (RANGE_DAYS), angka legenda dan garis
-    // selalu membaca himpunan transaksi yang sama.
+    // membaca himpunan transaksi yang sama dengan grafik sparkline di bawahnya.
     const rangeTotals = useMemo(() => {
         const now = Date.now();
         const from = now - RANGE_DAYS[range] * 24 * 60 * 60 * 1000;
         let income = 0;
         let expense = 0;
-        for (const t of transactions) {
+        for (const t of sourceTransactions) {
             if (t.date < from || t.date > now) continue;
             if (t.type === 'income') income += t.amount;
-            else expense += t.amount;
+            else if (t.type === 'expense') expense += t.amount;
         }
         return { income, expense };
-    }, [range, transactions]);
+    }, [range, sourceTransactions]);
     const totalIncome = rangeTotals.income;
     const totalExpense = rangeTotals.expense;
 
@@ -149,17 +175,17 @@ export function SparklineBentoTile({
                             return (
                                 <Pressable
                                     key={item}
-                                    onPress={() => onChangeRange(item)}
+                                    onPress={() => {
+                                        onChangeRange(item);
+                                        // HOME-5: umumkan pergantian rentang setelah tekan selesai.
+                                        AccessibilityInfo.announceForAccessibility(
+                                            `Rentang ${item} dipilih`
+                                        );
+                                    }}
                                     accessibilityRole="tab"
                                     accessibilityState={{ selected: active }}
                                     accessibilityLabel={`Rentang ${item}`}
                                     accessibilityHint="Ubah rentang grafik arus kas"
-                                    // HOME-5: screen reader diumumkan pergantian rentang.
-                                    onPressIn={() =>
-                                        AccessibilityInfo.announceForAccessibility(
-                                            `Rentang ${item} dipilih`
-                                        )
-                                    }
                                     style={styles.segmentItem}
                                 >
                                     {active ? (

@@ -7,6 +7,7 @@ export interface SyncTable {
     tableName: string;
     columns: string[];
     remoteColumns?: string[];
+    localOnlyColumns?: string[];
     remoteUpdatedAtColumn?: string;
     optional?: boolean;
 }
@@ -32,7 +33,21 @@ export const SYNC_TABLES: SyncTable[] = [
     },
     {
         tableName: 'transactions',
-        columns: ['id', 'type', 'amount', 'category', 'note', 'date', 'created_at', 'updated_at', 'wallet_id', 'profile_id'],
+        columns: [
+            'id',
+            'type',
+            'amount',
+            'category',
+            'note',
+            'date',
+            'created_at',
+            'updated_at',
+            'wallet_id',
+            'to_wallet_id',
+            'profile_id',
+            'receipt_id',
+            'source',
+        ],
     },
     {
         tableName: 'wallet_members',
@@ -63,7 +78,7 @@ export const SYNC_TABLES: SyncTable[] = [
     },
     {
         tableName: 'saving_logs',
-        columns: ['id', 'goal_id', 'amount', 'note', 'date', 'created_at', 'updated_at'],
+        columns: ['id', 'goal_id', 'amount', 'note', 'date', 'created_at', 'updated_at', 'actor_name'],
     },
     {
         tableName: 'wallet_goals_shared',
@@ -130,6 +145,7 @@ export const SYNC_TABLES: SyncTable[] = [
         // path storage remote. Tabel remote baru ada setelah migrasi
         // supabase/20261029000001_receipt_ocr.sql dijalankan.
         tableName: 'receipts',
+        localOnlyColumns: ['image_uri'],
         columns: [
             'id',
             'transaction_id',

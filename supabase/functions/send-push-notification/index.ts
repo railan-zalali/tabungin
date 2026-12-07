@@ -1,35 +1,40 @@
-// send-push-notification — Edge Function pengirim notifikasi push (P2-05 / PN-2)
+// send-push-notification — Edge Function pengirim notifikasi push terotorisasi (P0-SEC-01)
 //
-// Dipanggil dari klien (authenticated, memakai JWT user) atau dari sistem
-// server lain. Menerima minimal satu target, meresolve ke token Expo Push,
-// lalu meneruskan ke Expo Push API.
+// Dipanggil oleh klien terautentikasi (wajib header Authorization: Bearer <jwt>).
+// Tidak menerima target bebas (tokens / emails / userIds arbitrer) agar tidak
+// bisa disalahgunakan sebagai open push relay atau enumerasi pengguna.
+//
+// Target yang diizinkan:
+//   1. walletId -> pemanggil diverifikasi sebagai pemilik atau anggota aktif
+//      (`status = 'active'`) dompet tsb, lalu server mengambil token perangkat
+//      anggota aktif lain (mengecualikan pemanggil).
+//   2. userId === caller.id atau target dikosongkan -> notifikasi ke perangkat
+//      pemanggil sendiri.
 //
 // Deploy:
 //   npx supabase functions deploy send-push-notification --verify-jwt
-//
-// Body:
-//   {
-//     "title": "Undangan dompet bersama",
-//     "body" : "Anda diundang untuk bergabung",
-//     "data" : { "type": "wallet_invite", "walletId": "..." },
-//     "emails" : ["a@b.com"],     // salah satu dari emails / userIds / tokens
-//     "userIds": ["<uuid>"],
-//     "tokens" : ["ExponentPushToken[xxx]"]
-//   }
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
-// Batas pesan per request (batas resmi Expo Push API).
 const EXPO_BATCH_SIZE = 100;
 
+const CORS_HEADERS = {
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+
 type SendRequest = {
-    title?: string;
-    body?: string;
+    title?: unknown;
+    body?: unknown;
     data?: Record<string, unknown>;
-    emails?: string[];
-    userIds?: string[];
-    tokens?: string[];
+    walletId?: unknown;
+    userId?: unknown;
+    // Field legacy/terlarang — ditolak eksplisit dengan 403
+    emails?: unknown;
+    tokens?: unknown;
+    userIds?: unknown;
 };
 
 type ExpoTicket =
@@ -41,11 +46,7 @@ function jsonResponse(body: unknown, status = 200): Response {
         status,
         headers: {
             'Content-Type': 'application/json',
-            // Memudahkan pengujian dari browser; klien React Native tidak
-            // membutuhkannya.
-            'Access-Control-Allow-Origin': '*',
-            'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-            'Access-Control-Allow-Methods': 'POST, OPTIONS',
+            ...CORS_HEADERS,
         },
     });
 }
@@ -56,9 +57,39 @@ function chunk<T>(items: T[], size: number): T[][] {
     return out;
 }
 
+function extractBearerToken(req: Request): string | null {
+    const header = req.headers.get('Authorization') ?? req.headers.get('authorization');
+    if (!header) return null;
+    const match = header.match(/^Bearer\s+(.+)$/i);
+    const token = match?.[1]?.trim();
+    return token ? token : null;
+}
+
 Deno.serve(async (req) => {
-    if (req.method === 'OPTIONS') return new Response('ok', { status: 200 });
-    if (req.method !== 'POST') return jsonResponse({ error: 'Method tidak diizinkan' }, 405);
+    if (req.method === 'OPTIONS') {
+        return new Response('ok', { status: 200, headers: CORS_HEADERS });
+    }
+    if (req.method !== 'POST') {
+        return jsonResponse({ error: 'Method tidak diizinkan' }, 405);
+    }
+
+    const token = extractBearerToken(req);
+    if (!token) {
+        return jsonResponse({ error: 'Autentikasi diperlukan' }, 401);
+    }
+
+    const supabaseAdmin = createClient(
+        Deno.env.get('SUPABASE_URL')!,
+        Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
+    );
+
+    const {
+        data: { user: caller },
+        error: authError,
+    } = await supabaseAdmin.auth.getUser(token);
+    if (authError || !caller) {
+        return jsonResponse({ error: 'Token autentikasi tidak valid' }, 401);
+    }
 
     let payload: SendRequest;
     try {
@@ -67,73 +98,144 @@ Deno.serve(async (req) => {
         return jsonResponse({ error: 'Body bukan JSON yang valid' }, 400);
     }
 
-    if (!payload?.title || !payload?.body) {
+    const title = typeof payload?.title === 'string' ? payload.title.trim() : '';
+    const body = typeof payload?.body === 'string' ? payload.body.trim() : '';
+    if (!title || !body) {
         return jsonResponse({ error: 'title dan body wajib diisi' }, 400);
     }
 
-    const wantsTarget =
-        (payload.emails?.length ?? 0) > 0 ||
-        (payload.userIds?.length ?? 0) > 0 ||
-        (payload.tokens?.length ?? 0) > 0;
-    if (!wantsTarget) {
-        return jsonResponse({ error: 'Minimal satu target: emails / userIds / tokens' }, 400);
+    // Tolak target terbuka (open relay / enumerasi email) tanpa membocorkan eksistensi user.
+    if (
+        payload.tokens !== undefined ||
+        payload.emails !== undefined ||
+        payload.userIds !== undefined
+    ) {
+        return jsonResponse({ error: 'Target notifikasi tidak diizinkan' }, 403);
     }
 
-    const supabase = createClient(
-        Deno.env.get('SUPABASE_URL')!,
-        Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
-    );
+    const walletId = typeof payload.walletId === 'string' ? payload.walletId.trim() : '';
+    const targetUserId = typeof payload.userId === 'string' ? payload.userId.trim() : '';
+
+    if (targetUserId && targetUserId !== caller.id) {
+        return jsonResponse({ error: 'Target notifikasi tidak diizinkan' }, 403);
+    }
 
     const tokens = new Set<string>();
 
-    // 1. email -> token (via RPC SECURITY DEFINER; lihat migrasi PN-1)
-    if (payload.emails?.length) {
-        const { data, error } = await supabase.rpc('devices_for_emails', {
-            p_emails: payload.emails,
-        });
-        if (error) {
-            console.error('[push] devices_for_emails gagal:', error.message);
-            return jsonResponse({ error: `Resolve email gagal: ${error.message}` }, 500);
-        }
-        for (const row of (data ?? []) as { push_token: string }[]) {
-            if (row.push_token) tokens.add(row.push_token);
-        }
-    }
+    if (walletId) {
+        const callerEmail = caller.email?.trim().toLowerCase() ?? '';
 
-    // 2. user_id -> token (langsung ke tabel; RLS dilewati karena service_role)
-    if (payload.userIds?.length) {
-        const { data, error } = await supabase
+        const { data: wallet, error: walletError } = await supabaseAdmin
+            .from('wallets')
+            .select('id, profile_id')
+            .eq('id', walletId)
+            .maybeSingle();
+
+        if (walletError) {
+            console.error('[push] gagal membaca dompet:', walletError.message);
+            return jsonResponse({ error: 'Gagal memverifikasi akses dompet' }, 500);
+        }
+
+        if (!wallet) {
+            return jsonResponse({ error: 'Akses ditolak' }, 403);
+        }
+
+        let ownerUserId: string | null = null;
+        if (wallet.profile_id) {
+            const { data: ownerProfile, error: profileError } = await supabaseAdmin
+                .from('profiles')
+                .select('user_id')
+                .eq('id', wallet.profile_id)
+                .maybeSingle();
+
+            if (profileError) {
+                console.error('[push] gagal membaca profil pemilik:', profileError.message);
+                return jsonResponse({ error: 'Gagal memverifikasi akses dompet' }, 500);
+            }
+            ownerUserId = (ownerProfile?.user_id as string | null) ?? null;
+        }
+
+        const { data: activeMembers, error: membersError } = await supabaseAdmin
+            .from('wallet_members')
+            .select('user_email')
+            .eq('wallet_id', walletId)
+            .eq('status', 'active');
+
+        if (membersError) {
+            console.error('[push] gagal membaca anggota dompet:', membersError.message);
+            return jsonResponse({ error: 'Gagal memverifikasi akses dompet' }, 500);
+        }
+
+        const activeEmails = (activeMembers ?? [])
+            .map((m) => String((m as { user_email?: string }).user_email ?? '').trim().toLowerCase())
+            .filter(Boolean);
+
+        const isOwner = ownerUserId !== null && ownerUserId === caller.id;
+        const isActiveMember = callerEmail.length > 0 && activeEmails.includes(callerEmail);
+
+        if (!isOwner && !isActiveMember) {
+            return jsonResponse({ error: 'Akses ditolak' }, 403);
+        }
+
+        // Kumpulkan token anggota aktif lain (mengecualikan pemanggil).
+        const recipientEmails = [...new Set(activeEmails.filter((email) => email !== callerEmail))];
+        if (recipientEmails.length > 0) {
+            const { data: memberDevices, error: rpcError } = await supabaseAdmin.rpc(
+                'devices_for_emails',
+                { p_emails: recipientEmails },
+            );
+            if (rpcError) {
+                console.error('[push] devices_for_emails gagal:', rpcError.message);
+                return jsonResponse({ error: 'Gagal mengambil perangkat penerima' }, 500);
+            }
+            for (const row of (memberDevices ?? []) as { user_id?: string; push_token?: string }[]) {
+                if (row.push_token && row.user_id !== caller.id) {
+                    tokens.add(row.push_token);
+                }
+            }
+        }
+
+        // Sertakan pemilik dompet jika bukan pemanggil (pemilik mungkin belum tercatat di wallet_members).
+        if (ownerUserId && ownerUserId !== caller.id) {
+            const { data: ownerDevices, error: ownerDevicesError } = await supabaseAdmin
+                .from('user_devices')
+                .select('push_token')
+                .eq('user_id', ownerUserId);
+
+            if (ownerDevicesError) {
+                console.error('[push] query user_devices pemilik gagal:', ownerDevicesError.message);
+                return jsonResponse({ error: 'Gagal mengambil perangkat penerima' }, 500);
+            }
+            for (const row of (ownerDevices ?? []) as { push_token?: string }[]) {
+                if (row.push_token) tokens.add(row.push_token);
+            }
+        }
+    } else {
+        // Self-notification (target userId === caller.id atau target dikosongkan).
+        const { data: selfDevices, error: selfDevicesError } = await supabaseAdmin
             .from('user_devices')
             .select('push_token')
-            .in('user_id', payload.userIds);
-        if (error) {
-            console.error('[push] query user_devices gagal:', error.message);
-            return jsonResponse({ error: `Resolve user gagal: ${error.message}` }, 500);
+            .eq('user_id', caller.id);
+
+        if (selfDevicesError) {
+            console.error('[push] query user_devices pemanggil gagal:', selfDevicesError.message);
+            return jsonResponse({ error: 'Gagal mengambil perangkat penerima' }, 500);
         }
-        for (const row of (data ?? []) as { push_token: string }[]) {
+        for (const row of (selfDevices ?? []) as { push_token?: string }[]) {
             if (row.push_token) tokens.add(row.push_token);
         }
-    }
-
-    // 3. token eksplisit
-    for (const token of payload.tokens ?? []) {
-        if (token) tokens.add(token);
     }
 
     if (tokens.size === 0) {
-        // Bukan error: undangan ke email yang belum pernah membuka aplikasi
-        // memang tidak punya token.
         return jsonResponse({ sent: 0, reason: 'Tidak ada device yang menerima token' });
     }
 
     const message = {
-        title: payload.title,
-        body: payload.body,
+        title,
+        body,
         data: payload.data ?? {},
         sound: 'default' as const,
     };
-    // Dipisah per batch sejak awal sehingga indeks tiket Expo bisa dipetakan
-    // balik ke token aslinya tanpa menghitung ulang.
     const tokenList = [...tokens];
     const messageBatches = chunk(tokenList, EXPO_BATCH_SIZE).map((batch) =>
         batch.map((to) => ({ to, ...message })),
@@ -162,21 +264,19 @@ Deno.serve(async (req) => {
         }
     }
 
-    // 4. Buang token yang sudah mati agar tabel tidak tumbuh sampah dan
-    //    permintaan berikutnya tidak membuang kuota.
     const deadTokens: string[] = [];
     for (const [index, ticket] of tickets.entries()) {
         if (ticket.status === 'error' && ticket.details?.error === 'DeviceNotRegistered') {
-            const token = messageBatches[Math.floor(index / EXPO_BATCH_SIZE)]?.[
+            const deadToken = messageBatches[Math.floor(index / EXPO_BATCH_SIZE)]?.[
                 index % EXPO_BATCH_SIZE
             ]?.to;
-            if (token) deadTokens.push(token);
+            if (deadToken) deadTokens.push(deadToken);
         }
     }
 
     let removed = 0;
     if (deadTokens.length > 0) {
-        const { error } = await supabase
+        const { error } = await supabaseAdmin
             .from('user_devices')
             .delete()
             .in('push_token', deadTokens);

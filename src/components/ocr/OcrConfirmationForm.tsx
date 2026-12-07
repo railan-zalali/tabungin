@@ -12,7 +12,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
     AccessibilityInfo,
+    Platform,
     Pressable,
+    ScrollView,
     StyleSheet,
     Text,
     TextInput,
@@ -21,9 +23,10 @@ import {
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { BorderRadius, Spacing } from '../../constants/theme';
-import { FontFamily, FontSize, Typography } from '../../constants/typography';
+import { FontFamily, FontSize } from '../../constants/typography';
 import { useTheme } from '../../store/useThemeStore';
 import { useCategoryStore } from '../../store/useCategoryStore';
+import { useWalletStore } from '../../store/useWalletStore';
 import type { OcrExtractedData } from '../../types/ocr';
 import { formatRupiah, formatInputRupiah, parseRupiah } from '../../utils/currency';
 import { HapticPattern } from '../../utils/hapticPatterns';
@@ -31,7 +34,6 @@ import { formatDateLong } from '../../utils/date';
 import { resolveCategoryByKey } from '../../utils/categoryResolver';
 import { Button } from '../common/Button';
 import { Reveal } from '../common/Reveal';
-import { ConfidenceBadge } from './ConfidenceBadge';
 import { ExtractedFieldRow } from './ExtractedFieldRow';
 import { ReceiptPreview } from './ReceiptPreview';
 import { CategoryPicker } from '../transaction/CategoryPicker';
@@ -42,6 +44,7 @@ export interface OcrPrefillDraft {
     date: number | null;
     merchant: string | null;
     category: string | null;
+    walletId?: string | null;
 }
 
 interface OcrConfirmationFormProps {
@@ -69,7 +72,24 @@ export function OcrConfirmationForm({
     onManual,
 }: OcrConfirmationFormProps) {
     const { colors } = useTheme();
-    const { categories: storedCategories } = useCategoryStore();
+    const categoryStore = useCategoryStore();
+    const storedCategories = useMemo(
+        () => (Array.isArray(categoryStore?.categories) ? categoryStore.categories : []),
+        [categoryStore?.categories],
+    );
+    const walletStore = useWalletStore();
+    const wallets = useMemo(
+        () => (Array.isArray(walletStore?.wallets) ? walletStore.wallets : []),
+        [walletStore?.wallets],
+    );
+    const defaultWalletId = useMemo(
+        () =>
+            (walletStore as { activeWalletId?: string })?.activeWalletId
+            ?? wallets.find((w) => w.is_default)?.id
+            ?? wallets[0]?.id
+            ?? null,
+        [walletStore, wallets],
+    );
     const styles = React.useMemo(() => getStyles(colors), [colors]);
 
     // Nilai awal draft: hasil ekstraksi apa adanya (field confidence rendah
@@ -79,6 +99,7 @@ export function OcrConfirmationForm({
         date: extracted.date,
         merchant: extracted.merchant,
         category: extracted.suggestedCategory,
+        walletId: defaultWalletId,
     }));
     const [editor, setEditor] = useState<EditorField>(
         // OCR-5 no-total: kalau TOTAL tidak terdeteksi, editor nominal
@@ -93,6 +114,12 @@ export function OcrConfirmationForm({
     const amountInputRef = useRef<TextInput>(null);
     /** Tandai agar pengumuman layar scan hanya sekali saat data pertama kali tersedia. */
     const ocrAnnouncedRef = useRef(false);
+
+    useEffect(() => {
+        if (!draft.walletId && defaultWalletId) {
+            setDraft((prev) => ({ ...prev, walletId: defaultWalletId }));
+        }
+    }, [draft.walletId, defaultWalletId]);
 
     useEffect(() => {
         // Hanya umumkan sekali saat hasil scan pertama kali tersedia; ref mencegah
@@ -139,6 +166,8 @@ export function OcrConfirmationForm({
     /** OCR-5 / no-total: nominal belum ada dan belum diisi manual. */
     const amountMissing = parsedAmount <= 0;
 
+    const activeWalletId = draft.walletId ?? defaultWalletId;
+
     const handleSave = () => {
         if (amountMissing) {
             HapticPattern.error();
@@ -147,12 +176,12 @@ export function OcrConfirmationForm({
             amountInputRef.current?.focus();
             return;
         }
-        HapticPattern.success();
         onSave({
             amount: parsedAmount,
             date: draft.date,
             merchant: draft.merchant,
             category: draft.category,
+            walletId: activeWalletId,
         });
     };
 
@@ -165,6 +194,7 @@ export function OcrConfirmationForm({
                 date: draft.date,
                 merchant: draft.merchant,
                 category: draft.category,
+                walletId: activeWalletId,
             });
             return;
         }
@@ -173,6 +203,7 @@ export function OcrConfirmationForm({
             date: draft.date,
             merchant: draft.merchant,
             category: draft.category,
+            walletId: activeWalletId,
         });
     };
 
@@ -296,9 +327,17 @@ export function OcrConfirmationForm({
                             </Reveal>
                         ) : null}
 
-                        {/* ── Tanggal ────────────────────────────────── */}
+                        {/* ── Tanggal (1 ketuk langsung buka pemilih tanggal) ───────── */}
                         <Pressable
-                            onPress={() => toggleEditor('date')}
+                            onPress={() => {
+                                if (showDatePicker && isEditing('date')) {
+                                    setShowDatePicker(false);
+                                    setEditor(null);
+                                } else {
+                                    setEditor('date');
+                                    setShowDatePicker(true);
+                                }
+                            }}
                             accessibilityRole="button"
                             accessibilityLabel={`Tanggal ${draft.date ? formatDateLong(draft.date) : 'perlu diisi'}`}
                             accessibilityHint="Ketuk untuk mengubah tanggal transaksi"
@@ -313,31 +352,36 @@ export function OcrConfirmationForm({
                             />
                         </Pressable>
 
-                        {isEditing('date') ? (
+                        {showDatePicker ? (
                             <View style={styles.editorBox} testID="ocr-editor-date">
-                                <Text style={styles.editorLabel}>Ubah tanggal</Text>
-                                {showDatePicker ? (
-                                    <DateTimePicker
-                                        value={draft.date !== null ? new Date(draft.date) : new Date()}
-                                        mode="date"
-                                        display="default"
-                                        onChange={(event, selected) => {
+                                <DateTimePicker
+                                    value={draft.date !== null ? new Date(draft.date) : new Date()}
+                                    mode="date"
+                                    display="default"
+                                    onChange={(event, selected) => {
+                                        if (Platform.OS !== 'ios') {
                                             setShowDatePicker(false);
-                                            if (selected) {
-                                                setDraft({ ...draft, date: selected.getTime() });
-                                            }
+                                            setEditor(null);
+                                        }
+                                        if (event?.type !== 'dismissed' && selected) {
+                                            setDraft((prev) => ({ ...prev, date: selected.getTime() }));
+                                        }
+                                    }}
+                                    testID="ocr-date-picker"
+                                />
+                                {Platform.OS === 'ios' ? (
+                                    <Pressable
+                                        onPress={() => {
+                                            setShowDatePicker(false);
+                                            setEditor(null);
                                         }}
-                                        testID="ocr-date-picker"
-                                    />
+                                        accessibilityRole="button"
+                                        accessibilityLabel="Selesai ubah tanggal"
+                                        style={styles.doneLink}
+                                    >
+                                        <Text style={styles.doneText}>Selesai</Text>
+                                    </Pressable>
                                 ) : null}
-                                <Pressable
-                                    onPress={() => setShowDatePicker(true)}
-                                    accessibilityRole="button"
-                                    accessibilityLabel="Buka pilih tanggal"
-                                    style={styles.doneLink}
-                                >
-                                    <Text style={styles.doneText}>Pilih tanggal →</Text>
-                                </Pressable>
                             </View>
                         ) : null}
 
@@ -432,6 +476,53 @@ export function OcrConfirmationForm({
                                 >
                                     <Text style={styles.doneText}>Selesai</Text>
                                 </Pressable>
+                            </View>
+                        ) : null}
+
+                        {/* ── Dompet ────────────────────────────────── */}
+                        {wallets.length > 0 ? (
+                            <View style={styles.walletSection} testID="ocr-wallet-selector">
+                                <Text style={styles.walletLabel}>Dompet</Text>
+                                <ScrollView
+                                    horizontal
+                                    showsHorizontalScrollIndicator={false}
+                                    contentContainerStyle={styles.walletRow}
+                                >
+                                    {wallets.map((wallet) => {
+                                        const selected = wallet.id === activeWalletId;
+                                        return (
+                                            <Pressable
+                                                key={wallet.id}
+                                                onPress={() => {
+                                                    HapticPattern.tap();
+                                                    setDraft((prev) => ({ ...prev, walletId: wallet.id }));
+                                                }}
+                                                accessibilityRole="radio"
+                                                accessibilityState={{ selected }}
+                                                accessibilityLabel={`Dompet ${wallet.name}`}
+                                                style={[
+                                                    styles.walletChip,
+                                                    selected ? styles.walletChipActive : null,
+                                                ]}
+                                            >
+                                                <MaterialCommunityIcons
+                                                    name="wallet-outline"
+                                                    size={14}
+                                                    color={selected ? colors.primary : colors.textSecondary}
+                                                />
+                                                <Text
+                                                    style={[
+                                                        styles.walletChipText,
+                                                        selected ? styles.walletChipTextActive : null,
+                                                    ]}
+                                                    numberOfLines={1}
+                                                >
+                                                    {wallet.name}
+                                                </Text>
+                                            </Pressable>
+                                        );
+                                    })}
+                                </ScrollView>
                             </View>
                         ) : null}
                     </View>
@@ -578,6 +669,44 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
         doneText: {
             fontFamily: FontFamily.bodyBold,
             fontSize: FontSize.body,
+            color: colors.primary,
+        },
+        walletSection: {
+            gap: 6,
+            paddingTop: 4,
+        },
+        walletLabel: {
+            fontFamily: FontFamily.bodyBold,
+            fontSize: FontSize.caption,
+            color: colors.textSecondary,
+        },
+        walletRow: {
+            gap: 8,
+            paddingVertical: 2,
+        },
+        walletChip: {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 5,
+            paddingHorizontal: Spacing.md,
+            paddingVertical: 7,
+            borderRadius: BorderRadius.full,
+            borderWidth: 1,
+            borderColor: colors.border,
+            backgroundColor: colors.surfaceMuted,
+            minHeight: 36,
+            maxWidth: 170,
+        },
+        walletChipActive: {
+            borderColor: colors.primary,
+            backgroundColor: colors.primaryBg,
+        },
+        walletChipText: {
+            fontFamily: FontFamily.bodyMedium,
+            fontSize: FontSize.caption,
+            color: colors.textSecondary,
+        },
+        walletChipTextActive: {
             color: colors.primary,
         },
         actions: {

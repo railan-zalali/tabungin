@@ -26,6 +26,18 @@ import { EmptyState } from '../../components/common/EmptyState';
 import { HeroSummaryCard } from '../../components/common/HeroSummaryCard';
 import { ScreenShell } from '../../components/common/ScreenShell';
 
+const WALLET_TYPE_LABELS: Record<string, string> = {
+    general: 'Umum',
+    cash: 'Tunai',
+    bank: 'Bank',
+    'e-wallet': 'E-Wallet',
+};
+
+function resolveWalletTypeLabel(type?: string) {
+    if (!type) return 'Umum';
+    return WALLET_TYPE_LABELS[type.toLowerCase()] ?? type;
+}
+
 function resolveWalletIcon(type?: string) {
     if (type === 'bank') return 'bank-outline';
     if (type === 'e-wallet') return 'cellphone';
@@ -56,7 +68,7 @@ function WalletCard({ item, activeProfileId, onEdit, onDelete }: {
                     </View>
                     <View style={styles.walletCopy}>
                         <Text style={styles.walletName}>{item.name || 'Dompet tanpa nama'}</Text>
-                        <Text style={styles.walletType}>{item.type ? item.type.toUpperCase() : 'GENERAL'}</Text>
+                        <Text style={styles.walletType}>{resolveWalletTypeLabel(item.type)}</Text>
                     </View>
                     {!item.is_default ? (
                         <TouchableOpacity
@@ -83,7 +95,7 @@ function WalletCard({ item, activeProfileId, onEdit, onDelete }: {
                         ? 'Dipakai dalam konteks kolaboratif dan bisa memengaruhi aktivitas bersama.'
                         : item.is_default
                           ? 'Dompet ini menjadi konteks default untuk pencatatan harian.'
-                          : 'Dompet ini berada di konteks personal profil aktif.'}
+                          : 'Dompet ini digunakan untuk pencatatan personal kamu.'}
                 </Text>
             </View>
         </TouchableOpacity>

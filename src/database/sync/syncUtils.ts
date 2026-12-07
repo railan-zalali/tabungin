@@ -35,6 +35,9 @@ export function mapRecordFromSupabase(table: string, row: any): any {
         if ('is_completed' in record) record.is_completed = record.is_completed ? 1 : 0;
         if ('reminder_enabled' in record) record.reminder_enabled = record.reminder_enabled ? 1 : 0;
     }
+    if (table === 'wallets') {
+        if ('is_default' in record) record.is_default = record.is_default ? 1 : 0;
+    }
     if (table === 'wallet_goals_shared') {
         record.created_at = record.created_at ?? record.shared_at ?? Date.now();
         record.updated_at = record.updated_at ?? record.created_at;

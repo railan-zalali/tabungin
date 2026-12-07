@@ -39,12 +39,16 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
       const userId = useAuthStore.getState().user?.id;
       if (!userId) return;
 
-      await syncRemoteNotifications(userId);
+      try {
+        await syncRemoteNotifications(userId);
+      } catch (syncError) {
+        console.warn('[NotificationStore] Sinkronisasi notifikasi dilewati, memuat cache lokal:', syncError);
+      }
       const notifications = await fetchLocalNotifications(userId);
       set({ notifications });
     } catch (error) {
       console.error('[NotificationStore] Gagal memuat notifikasi:', error);
-      set({ notifications: [] });
+      // Pertahankan cache notifikasi lokal di state saat offline/error
     } finally {
       set({ isLoading: false });
     }
@@ -110,8 +114,15 @@ export const useNotificationStore = create<NotificationState>((set, get) => ({
     const userId = useAuthStore.getState().user?.id;
     if (!userId) return;
 
-    await createRemoteNotification({ ...notification, user_id: userId });
     const newNotification = await insertNotification({ ...notification, user_id: userId });
+    createRemoteNotification({
+      ...notification,
+      user_id: userId,
+      id: newNotification.id,
+      created_at: newNotification.created_at,
+    }).catch((error) => {
+      console.warn('[NotificationStore] Gagal menyinkronkan notifikasi baru:', error);
+    });
 
     set((state) => ({
       notifications: [newNotification, ...state.notifications],

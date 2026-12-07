@@ -23,12 +23,11 @@ import { HapticPattern } from '../../utils/hapticPatterns';
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 /**
- * Lebar di bawah mana grid bento jatuh ke 1 kolom (PRD §13.4).
- * 360 dp adalah ambang yang ditetapkan PRD, bukan angka acak.
+ * Di bawah 320 dp, ubin span-1 jatuh ke 1 kolom agar konten tetap terbaca
+ * (PRD v4 §6.1 / P0-UI-04: 2 kolom selalu muat presisi dari 320dp hingga 430dp+).
  */
-export const BENTO_SINGLE_COLUMN_MAX_WIDTH = 360;
-/** Di bawah 320 dp, ubin span-1 juga jadi penuh (PRD §13.4). */
 export const BENTO_HALF_MIN_WIDTH = 320;
+export const BENTO_SINGLE_COLUMN_MAX_WIDTH = BENTO_HALF_MIN_WIDTH - 1;
 
 export type BentoColumnCount = 1 | 2;
 
@@ -41,62 +40,88 @@ interface BentoGridProps {
     style?: ViewStyle;
 }
 
+interface BentoGridItem {
+    element: React.ReactElement;
+    index: number;
+    isHalf: boolean;
+}
+
 /**
- * Container grid 2-kolom dengan fallback 1-kolom di layar ≤ 360 dp.
- * Pemanggil menaruh `<BentoTile>` sebagai children dengan prop `width`.
+ * Container grid 2-kolom dengan layout baris eksplisit (`flexDirection: 'row'` + `flex: 1`)
+ * sehingga dua ubin `width="half"` selalu sejajar presisi di layar 320dp–430dp+
+ * tanpa overflow atau wrapping, dan jatuh ke 1 kolom di bawah 320dp atau saat `columns={1}`.
  */
 export function BentoGrid({ children, columns, gap = Spacing.md, style }: BentoGridProps) {
     const { width } = useWindowDimensions();
     const reducedMotion = useReducedMotion();
 
-    // Jumlah kolom dari LEBAR LAYAR yang sebenarnya.
-    // Versi sebelumnya memakai `useScreenLayout().horizontalPadding`, tetapi nilai
-    // itu konstanta `Layout.screenPadding` — tidak pernah berubah per perangkat,
-    // sehingga fallback 1 kolom untuk layar ≤ 360 dp tidak pernah aktif.
-    const autoColumns: BentoColumnCount = width <= BENTO_SINGLE_COLUMN_MAX_WIDTH ? 1 : 2;
+    const autoColumns: BentoColumnCount = width < BENTO_HALF_MIN_WIDTH ? 1 : 2;
     const effectiveColumns: BentoColumnCount = columns ?? autoColumns;
 
-    const tiles = React.Children.toArray(children).filter(React.isValidElement);
+    const items: BentoGridItem[] = React.Children.toArray(children)
+        .filter(React.isValidElement)
+        .map((element, index) => ({
+            element,
+            index,
+            isHalf: ((element.props as BentoTileProps).width ?? 'full') === 'half',
+        }));
 
-    return (
-        <View style={[gridStyles.container, { gap }, style]}>
-            {tiles.map((child, index) => {
-                const widthProp: BentoTileWidth = (child.props as BentoTileProps).width ?? 'full';
-                // PRD §13.4: di bawah 320 dp tidak ada ruang untuk dua ubin
-                // yang tetap terbaca, jadi span-1 ikut melebar penuh.
-                const isHalf = widthProp === 'half';
-                const resolvedWidth =
-                    effectiveColumns === 1 || (isHalf && width < BENTO_HALF_MIN_WIDTH)
-                        ? '100%'
-                        : isHalf
-                            ? '48.5%'
-                            : '100%';
+    const rows: React.ReactNode[] = [];
+    for (let i = 0; i < items.length; i += 1) {
+        const current = items[i]!;
+        const next = items[i + 1];
 
-                // PRD §9.3 #1: masuk ubin lewat preset bertoken (stagger di
-                // dalam preset, bukan delay manual). Reduced-motion → fade ≤ 120 ms.
-                const entrance = listItemIn(index, { reduced: reducedMotion });
-
-                return (
+        if (effectiveColumns === 2 && current.isHalf && next?.isHalf) {
+            const pairKey = `${current.element.key ?? current.index}-${next.element.key ?? next.index}`;
+            rows.push(
+                <View key={pairKey} style={[gridStyles.row, { gap }]} testID="bento-row-pair">
                     <Animated.View
-                        key={child.key ?? index}
-                        entering={entrance}
-                        style={[gridStyles.cell, { width: resolvedWidth }]}
+                        entering={listItemIn(current.index, { reduced: reducedMotion })}
+                        style={gridStyles.halfCell}
                     >
-                        {child}
+                        {current.element}
                     </Animated.View>
-                );
-            })}
-        </View>
-    );
+                    <Animated.View
+                        entering={listItemIn(next.index, { reduced: reducedMotion })}
+                        style={gridStyles.halfCell}
+                    >
+                        {next.element}
+                    </Animated.View>
+                </View>
+            );
+            i += 1;
+            continue;
+        }
+
+        rows.push(
+            <Animated.View
+                key={current.element.key ?? current.index}
+                entering={listItemIn(current.index, { reduced: reducedMotion })}
+                style={gridStyles.fullCell}
+            >
+                {current.element}
+            </Animated.View>
+        );
+    }
+
+    return <View style={[gridStyles.container, { gap }, style]}>{rows}</View>;
 }
 
 const gridStyles = StyleSheet.create({
     container: {
         width: '100%',
-        flexDirection: 'row',
-        flexWrap: 'wrap',
     },
-    cell: {
+    row: {
+        width: '100%',
+        flexDirection: 'row',
+    },
+    fullCell: {
+        width: '100%',
+        justifyContent: 'flex-start',
+    },
+    halfCell: {
+        flex: 1,
+        minWidth: 0,
         justifyContent: 'flex-start',
     },
 });

@@ -1,18 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { BorderRadius } from '../../constants/theme';
 import { FontFamily, FontSize, Typography } from '../../constants/typography';
+import { fetchReceiptById } from '../../database/receiptQueries';
 import { useScreenLayout } from '../../hooks/useScreenLayout';
 import { useCategoryStore } from '../../store/useCategoryStore';
 import { useProfileStore } from '../../store/useProfileStore';
-import { useOcrStore } from '../../store/useOcrStore';
 import { useTheme } from '../../store/useThemeStore';
 import { useTransactionStore } from '../../store/useTransactionStore';
 import { useWalletStore } from '../../store/useWalletStore';
 import { formatRupiah } from '../../utils/currency';
-import { formatDateLong, formatDateShort } from '../../utils/date';
+import { formatDateLong } from '../../utils/date';
 import { resolveCategoryByKey } from '../../utils/categoryResolver';
 import { resolveWalletContextMeta } from '../../utils/walletContext';
 import { AppScreenHeader } from '../../components/common/AppScreenHeader';
@@ -25,6 +25,7 @@ import { SectionHeader } from '../../components/common/SectionHeader';
 import { ConfidenceBadge } from '../../components/ocr/ConfidenceBadge';
 import { ReceiptPreview } from '../../components/ocr/ReceiptPreview';
 import type { Receipt } from '../../types/ocr';
+import type { Transaction } from '../../types/transaction';
 import type { TransactionNavigationProp, TransactionStackParamList } from '../../types/navigation';
 import type { RouteProp } from '@react-navigation/native';
 
@@ -36,7 +37,7 @@ export function TransactionDetailScreen() {
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
     const { stickyFooterSpacing } = useScreenLayout();
-    const { transactions, recentTransactions, removeTransaction } = useTransactionStore();
+    const { transactions, recentTransactions, removeTransaction, getTransactionById } = useTransactionStore();
     const wallets = useWalletStore((state) => state.wallets);
     const loadWallets = useWalletStore((state) => state.loadWallets);
     const activeProfileId = useProfileStore((state) => state.activeProfileId);
@@ -44,9 +45,44 @@ export function TransactionDetailScreen() {
     const loadCategories = useCategoryStore((state) => state.loadCategories);
     const transactionId = route.params.transactionId;
 
-    const transaction =
+    const storeTransaction =
         transactions.find((item) => item.id === transactionId) ??
-        recentTransactions.find((item) => item.id === transactionId);
+        recentTransactions.find((item) => item.id === transactionId) ??
+        null;
+    const [fallbackTransaction, setFallbackTransaction] = useState<Transaction | null>(null);
+    const [isLoadingFallback, setIsLoadingFallback] = useState(!storeTransaction);
+
+    useEffect(() => {
+        if (storeTransaction) {
+            setFallbackTransaction(null);
+            setIsLoadingFallback(false);
+            return;
+        }
+
+        let mounted = true;
+        setIsLoadingFallback(true);
+        getTransactionById(transactionId)
+            .then((found) => {
+                if (mounted) {
+                    setFallbackTransaction(found);
+                }
+            })
+            .catch((error) => {
+                console.warn('[TransactionDetail] Gagal memuat transaksi dari SQLite:', error);
+                if (mounted) {
+                    setFallbackTransaction(null);
+                }
+            })
+            .finally(() => {
+                if (mounted) setIsLoadingFallback(false);
+            });
+
+        return () => {
+            mounted = false;
+        };
+    }, [getTransactionById, storeTransaction, transactionId]);
+
+    const transaction = storeTransaction ?? fallbackTransaction;
     const category = transaction ? resolveCategoryByKey(transaction.category, categories) : null;
     const wallet = transaction?.wallet_id ? wallets.find((item) => item.id === transaction.wallet_id) : null;
     const walletContext = resolveWalletContextMeta(wallet, activeProfileId);
@@ -63,7 +99,6 @@ export function TransactionDetailScreen() {
         }
     }, [loadWallets, wallets.length]);
 
-    const getReceiptById = useOcrStore((state) => state.getReceiptById);
     const [receipt, setReceipt] = useState<Receipt | null>(null);
 
     useEffect(() => {
@@ -77,7 +112,7 @@ export function TransactionDetailScreen() {
             };
         }
 
-        getReceiptById(receiptId)
+        fetchReceiptById(receiptId)
             .then((value) => {
                 if (mounted) setReceipt(value);
             })
@@ -88,7 +123,7 @@ export function TransactionDetailScreen() {
         return () => {
             mounted = false;
         };
-    }, [getReceiptById, transaction?.receipt_id]);
+    }, [transaction?.receipt_id]);
 
     const detailItems = useMemo(() => {
         if (!transaction) return [];
@@ -127,19 +162,27 @@ export function TransactionDetailScreen() {
             <ScreenShell topInset={false} bottomInset={false} surfaceVariant="alt">
                 <AppScreenHeader
                     title="Detail transaksi"
-                    subtitle="Transaksi ini sudah tidak tersedia atau belum ikut tersinkron."
+                    subtitle={
+                        isLoadingFallback
+                            ? 'Memuat rincian transaksi...'
+                            : 'Transaksi ini sudah tidak tersedia atau belum ikut tersinkron.'
+                    }
                     showBack
                     onBackPress={() => navigation.goBack()}
                     variant="transparent"
                 />
                 <View style={styles.emptyWrap}>
-                    <EmptyState
-                        icon="file-search-outline"
-                        title="Transaksi tidak ditemukan"
-                        description="Kembali ke daftar transaksi lalu pilih item lain yang masih tersedia."
-                        actionLabel="Kembali"
-                        onAction={() => navigation.goBack()}
-                    />
+                    {isLoadingFallback ? (
+                        <ActivityIndicator size="large" color={colors.primary} />
+                    ) : (
+                        <EmptyState
+                            icon="file-search-outline"
+                            title="Transaksi tidak ditemukan"
+                            description="Kembali ke daftar transaksi lalu pilih item lain yang masih tersedia."
+                            actionLabel="Kembali"
+                            onAction={() => navigation.goBack()}
+                        />
+                    )}
                 </View>
             </ScreenShell>
         );
@@ -169,11 +212,6 @@ export function TransactionDetailScreen() {
                 subtitle="Tinjau konteks transaksi ini sebelum mengubah atau menghapusnya."
                 showBack
                 onBackPress={() => navigation.goBack()}
-                rightAction={{
-                    icon: 'pencil-outline',
-                    label: 'Edit transaksi',
-                    onPress: () => navigation.navigate('AddTransaction', { editId: transaction.id }),
-                }}
                 variant="transparent"
             />
 
@@ -186,7 +224,6 @@ export function TransactionDetailScreen() {
                         <View style={styles.heroCopy}>
                             <Text style={styles.eyebrow}>{isIncome ? 'Pemasukan tercatat' : 'Pengeluaran tercatat'}</Text>
                             <Text style={styles.heroTitle}>{category?.name ?? transaction.category}</Text>
-                            <Text style={styles.heroDate}>{formatDateShort(transaction.date)}</Text>
                         </View>
                         <View style={[styles.heroIconWrap, { backgroundColor: isIncome ? colors.successBg : colors.dangerBg }]}>
                             <MaterialCommunityIcons
@@ -214,40 +251,25 @@ export function TransactionDetailScreen() {
                     </View>
                 </ContentPanel>
 
-                <ContentPanel compact>
-                    <View style={styles.summaryRow}>
-                        <View style={styles.summaryItem}>
-                            <Text style={styles.summaryLabel}>Nominal</Text>
-                            <Text style={[styles.summaryValue, { color: amountColor }]}>
-                                {isIncome ? '+' : '-'} {formatRupiah(transaction.amount)}
-                            </Text>
-                        </View>
-                        <View style={styles.summaryDivider} />
-                        <View style={styles.summaryItem}>
-                            <Text style={styles.summaryLabel}>Tanggal</Text>
-                            <Text style={styles.summaryValue}>{formatDateLong(transaction.date)}</Text>
-                        </View>
-                    </View>
-                </ContentPanel>
-
                 {receipt ? (
                     <ContentPanel compact>
                         <SectionHeader
                             title="Struk sumber"
                             subtitle="Transaksi ini tercatat dari hasil scan struk."
                         />
-                        <ReceiptPreview imageUri={receipt.image_uri} height={180} label="Struk tersimpan" />
+                        {receipt.image_uri ? (
+                            <ReceiptPreview imageUri={receipt.image_uri} height={140} label="Struk tersimpan" />
+                        ) : (
+                            <Text style={styles.receiptNote}>
+                                Gambar struk tidak disimpan. Aktifkan "Simpan gambar struk" di Pengaturan untuk menyimpannya.
+                            </Text>
+                        )}
                         <View style={styles.receiptMeta}>
                             <ConfidenceBadge confidence={receipt.ocr_confidence} label="Keyakinan OCR" />
                             <Text style={styles.receiptMerchant} numberOfLines={1}>
                                 {receipt.extracted_merchant ?? 'Merchant tidak terdeteksi'}
                             </Text>
                         </View>
-                        {!receipt.image_uri ? (
-                            <Text style={styles.receiptNote}>
-                                Gambar struk tidak disimpan. Aktifkan "Simpan gambar struk" di Pengaturan untuk menyimpannya.
-                            </Text>
-                        ) : null}
                     </ContentPanel>
                 ) : null}
 
@@ -342,12 +364,6 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
             color: colors.textPrimary,
             marginTop: 4,
         },
-        heroDate: {
-            fontFamily: FontFamily.body,
-            fontSize: FontSize.caption,
-            color: colors.textSecondary,
-            marginTop: 4,
-        },
         heroIconWrap: {
             width: 52,
             height: 52,
@@ -363,29 +379,6 @@ const getStyles = (colors: ReturnType<typeof useTheme>['colors']) =>
             flexDirection: 'row',
             flexWrap: 'wrap',
             gap: 8,
-        },
-        summaryRow: {
-            flexDirection: 'row',
-            alignItems: 'stretch',
-        },
-        summaryItem: {
-            flex: 1,
-            gap: 4,
-        },
-        summaryDivider: {
-            width: 1,
-            marginHorizontal: 14,
-            backgroundColor: colors.divider,
-        },
-        summaryLabel: {
-            fontFamily: FontFamily.body,
-            fontSize: FontSize.caption,
-            color: colors.textSecondary,
-        },
-        summaryValue: {
-            fontFamily: FontFamily.bodyBold,
-            fontSize: FontSize.body,
-            color: colors.textPrimary,
         },
         receiptMeta: {
             flexDirection: 'row',

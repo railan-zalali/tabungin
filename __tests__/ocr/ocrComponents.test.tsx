@@ -22,38 +22,61 @@ const pressByLabel = ({ getByText }: { getByText: (t: string) => any }, text: st
     fireEvent.press(getByText(text));
 };
 
+const mockAddTransaction = jest.fn().mockResolvedValue({ id: 'tx-1' });
+
 jest.mock('../../src/store/useCategoryStore', () => {
     const domainState = {
         categories: [],
         loadCategories: jest.fn().mockResolvedValue(undefined),
         isLoading: false,
     };
-    const hook = Object.assign(jest.fn(() => domainState), {
-        getState: jest.fn(() => domainState),
-    });
+    const hook = Object.assign(
+        jest.fn((selector?: (s: typeof domainState) => unknown) =>
+            selector ? selector(domainState) : domainState,
+        ),
+        {
+            getState: jest.fn(() => domainState),
+        },
+    );
     return { useCategoryStore: hook };
 });
 
-jest.mock('../../src/store/useTransactionStore', () => ({
-    useTransactionStore: () => ({
-        addTransaction: jest.fn(),
+jest.mock('../../src/store/useTransactionStore', () => {
+    const state = {
+        addTransaction: (...args: unknown[]) => mockAddTransaction(...args),
         loadRecent: jest.fn(),
         refreshSummary: jest.fn(),
-    }),
-}));
+    };
+    return {
+        useTransactionStore: (selector?: (s: typeof state) => unknown) =>
+            selector ? selector(state) : state,
+    };
+});
 
-jest.mock('../../src/store/useWalletStore', () => ({
-    useWalletStore: () => ({
-        wallets: [{ id: 'w1', name: 'Tunai', balance: 100000 }],
-    }),
-}));
+jest.mock('../../src/store/useWalletStore', () => {
+    const state = {
+        wallets: [
+            { id: 'w1', name: 'Tunai', balance: 100000, is_default: true },
+            { id: 'w2', name: 'BCA', balance: 500000, is_default: false },
+        ],
+    };
+    return {
+        useWalletStore: Object.assign(
+            (selector?: (s: typeof state) => unknown) => (selector ? selector(state) : state),
+            { getState: () => state },
+        ),
+    };
+});
 
-jest.mock('../../src/store/useProfileStore', () => ({
-    useProfileStore: () => ({
+jest.mock('../../src/store/useProfileStore', () => {
+    const state = {
         activeProfileId: 'p1',
         profiles: [],
-    }),
-}));
+    };
+    return {
+        useProfileStore: (selector?: (s: typeof state) => unknown) => (selector ? selector(state) : state),
+    };
+});
 
 const baseExtracted: OcrExtractedData = {
     amount: 125000,
@@ -95,7 +118,7 @@ describe('OCR-2: review inline (OcrConfirmationForm)', () => {
         expect($.getByText('Lanjutan ›')).toBeTruthy();
     });
 
-    it('Tanpa koreksi: Simpan mengirim hasil ekstraksi apa adanya', () => {
+    it('Tanpa koreksi: Simpan mengirim hasil ekstraksi apa adanya beserta walletId', () => {
         const { $, onSave } = renderForm();
         pressByLabel($, 'Simpan transaksi');
         expect(onSave).toHaveBeenCalledWith({
@@ -103,7 +126,26 @@ describe('OCR-2: review inline (OcrConfirmationForm)', () => {
             date: baseExtracted.date,
             merchant: 'Coffee Corner',
             category: 'cat-food',
+            walletId: 'w1',
         });
+    });
+
+    it('P1-UI-02: ganti dompet di OcrConfirmationForm mengirim walletId terpilih', () => {
+        const { $, onSave } = renderForm();
+        fireEvent.press($.getByLabelText('Dompet BCA'));
+        pressByLabel($, 'Simpan transaksi');
+        expect(onSave).toHaveBeenCalledWith(
+            expect.objectContaining({ walletId: 'w2' }),
+        );
+    });
+
+    it('P1-UI-02: ketuk baris Tanggal langsung membuka DateTimePicker dalam 1 ketukan', () => {
+        const { $ } = renderForm();
+        expect($.queryByTestId('ocr-editor-date')).toBeNull();
+        fireEvent.press($.getByTestId('ocr-row-date'));
+        expect($.getByTestId('ocr-editor-date')).toBeTruthy();
+        expect($.UNSAFE_getByType('DateTimePicker' as never)).toBeTruthy();
+        expect($.queryByText('Pilih tanggal →')).toBeNull();
     });
 
     it('Nominal bisa diedit inline tanpa pindah layar', async () => {
@@ -193,20 +235,88 @@ describe('OCR-4: OcrProcessingOverlay', () => {
     });
 });
 
-describe('OCR-1: pintu masuk QuickAddSheet "Scan struk"', () => {
-    const onScanPress = jest.fn();
-    const baseSheet = {
+describe('OCR-1 & P1-UI-01: QuickAddSheet', () => {
+    beforeEach(() => {
+        mockAddTransaction.mockClear();
+    });
+
+    const makeSheetProps = () => ({
         visible: true,
         onClose: jest.fn(),
         onOpenAdvanced: jest.fn(),
-        onScanPress,
-    };
+        onScanPress: jest.fn(),
+    });
 
-    it('menyediakan aksi "Scan struk" dan memanggil prop ketika diketuk', () => {
-        const $ = render(<QuickAddSheet {...baseSheet} />);
-        const scanBtn = $.getByText('Scan struk');
+    it('menyediakan tombol ikon kamera "Scan struk" dan memanggil prop ketika diketuk', () => {
+        const props = makeSheetProps();
+        const $ = render(<QuickAddSheet {...props} />);
+        const scanBtn = $.getByLabelText('Scan struk');
         expect(scanBtn).toBeTruthy();
         fireEvent.press(scanBtn);
-        expect(onScanPress).toHaveBeenCalledTimes(1);
+        expect(props.onScanPress).toHaveBeenCalledTimes(1);
+    });
+
+    it('backspace menghapus 1 digit saat ditekan, dan menghapus semua saat ditekan lama', () => {
+        const props = makeSheetProps();
+        const $ = render(<QuickAddSheet {...props} />);
+
+        // Leading 000 tidak mengubah Rp0
+        fireEvent.press($.getByLabelText('Tambah tiga nol'));
+        expect($.getByTestId('quick-add-amount').props.children).toBe('Rp0');
+
+        // Ketik 2, 5, 000 → Rp 25.000
+        fireEvent.press($.getByLabelText('Angka 2'));
+        fireEvent.press($.getByLabelText('Angka 5'));
+        fireEvent.press($.getByLabelText('Tambah tiga nol'));
+        expect($.getByTestId('quick-add-amount').props.children).toBe('Rp 25.000');
+
+        // Backspace 1x → hapus 1 digit saja (2500 → Rp 2.500)
+        fireEvent.press($.getByTestId('quick-add-backspace'));
+        expect($.getByTestId('quick-add-amount').props.children).toBe('Rp 2.500');
+
+        // Long-press backspace → hapus semua (Rp0)
+        fireEvent(
+            $.getByTestId('quick-add-backspace'),
+            'longPress',
+        );
+        expect($.getByTestId('quick-add-amount').props.children).toBe('Rp0');
+    });
+
+    it('tombol Lanjutan tetap aktif saat nominal 0 dan meneruskan walletId terpilih', () => {
+        const props = makeSheetProps();
+        const $ = render(<QuickAddSheet {...props} />);
+
+        fireEvent.press($.getByLabelText('Dompet BCA'));
+        fireEvent.press($.getByText('Lanjutan'));
+
+        expect(props.onOpenAdvanced).toHaveBeenCalledWith(
+            expect.objectContaining({
+                amount: 0,
+                type: 'expense',
+                walletId: 'w2',
+            }),
+        );
+    });
+
+    it('berpindah tipe expense → income mereset kategori agar tidak menyimpan pemasukan di kategori pengeluaran', async () => {
+        const props = makeSheetProps();
+        const $ = render(<QuickAddSheet {...props} />);
+
+        fireEvent.press($.getByLabelText('Angka 5'));
+        fireEvent.press($.getByLabelText('Tambah tiga nol'));
+        fireEvent.press($.getByLabelText('Pemasukan'));
+        fireEvent.press($.getByLabelText('Dompet BCA'));
+        fireEvent.press($.getByText('Simpan'));
+
+        await waitFor(() => expect(mockAddTransaction).toHaveBeenCalledTimes(1));
+        expect(mockAddTransaction).toHaveBeenCalledWith(
+            expect.objectContaining({
+                type: 'income',
+                amount: 5000,
+                wallet_id: 'w2',
+            }),
+        );
+        expect(mockAddTransaction.mock.calls[0][0].category).not.toBe('food');
+        expect(mockAddTransaction.mock.calls[0][0].category).not.toBe('Makan & Minum');
     });
 });

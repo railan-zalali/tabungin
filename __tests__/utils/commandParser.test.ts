@@ -58,6 +58,9 @@ const PHRASES: PhraseExpectation[] = [
     { input: '3,75jt', label: 'Format #4', expect: (r) => r.amount === 3_750_000 },
     { input: '500 ribu', label: 'Format #5', expect: (r) => r.amount === 500_000 },
     { input: '2 juta', label: 'Format #6', expect: (r) => r.amount === 2_000_000 },
+    { input: '28.000 kopi', label: 'Format #7 (titik ribuan)', expect: (r) => r.amount === 28_000 && r.type === 'expense' && r.category === 'Makan & Minum' },
+    { input: '1.500.000 sewa kos', label: 'Format #8 (jutaan titik ribuan)', expect: (r) => r.amount === 1_500_000 && r.type === 'expense' },
+    { input: '+2.500.000 gaji', label: 'Format #9 (pemasukan titik ribuan)', expect: (r) => r.amount === 2_500_000 && r.type === 'income' && r.category === 'Gaji' },
     // === Kasus wajar lainnya =========================================
     { input: '60rb bakso', label: 'Lain #1', expect: (r) => r.amount === 60_000 && r.category === 'Makan & Minum' },
     { input: '25rb mie', label: 'Lain #2', expect: (r) => r.amount === 25_000 && r.category === 'Makan & Minum' },

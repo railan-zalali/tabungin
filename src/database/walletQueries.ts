@@ -1,4 +1,5 @@
 import { getInitializedDatabase } from "./schema";
+import { runInTransaction } from "./transaction";
 import "react-native-get-random-values";
 import { v4 as uuidv4 } from "uuid";
 
@@ -25,9 +26,9 @@ export async function fetchWallets(profileId?: string, userEmail?: string): Prom
     let query = "SELECT * FROM wallets WHERE sync_status != 'pending_delete'";
     const params: any[] = [];
 
-    // Logic: (profile_id = X) OR (id IN (SELECT wallet_id FROM wallet_members WHERE user_email = Y))
+    // Logic: (profile_id = X) OR (id IN (SELECT wallet_id FROM wallet_members WHERE user_email = Y AND status = 'active'))
     if (profileId && userEmail) {
-      query += " AND (profile_id = ? OR id IN (SELECT wallet_id FROM wallet_members WHERE lower(user_email) = lower(?) AND sync_status != 'pending_delete'))";
+      query += " AND (profile_id = ? OR id IN (SELECT wallet_id FROM wallet_members WHERE lower(user_email) = lower(?) AND status = 'active' AND sync_status != 'pending_delete'))";
       params.push(profileId, userEmail);
     } else if (profileId) {
       query += " AND profile_id = ?";
@@ -69,11 +70,11 @@ export async function insertWallet(
   }
 
   try {
-    await db.withTransactionAsync(async () => {
+    await runInTransaction(db, async () => {
       // Jika dompet ini diset default, reset default yang lain (dalam profile yang sama)
       if (data.is_default) {
         let updateQuery =
-          "UPDATE wallets SET is_default = 0, sync_status = 'pending_update', updated_at = ? WHERE is_default = 1";
+          "UPDATE wallets SET is_default = 0, sync_status = CASE WHEN sync_status = 'pending_create' THEN 'pending_create' ELSE 'pending_update' END, updated_at = ? WHERE is_default = 1";
         const updateParams: any[] = [updated_at];
 
         if (data.profile_id) {
@@ -135,7 +136,7 @@ export async function updateWallet(
   const updated_at = Date.now();
 
   try {
-    await db.withTransactionAsync(async () => {
+    await runInTransaction(db, async () => {
       // Need to know current profile_id to switch default correctly
       // Best effort: Get the wallet first to know its profile_id
       const currentWallet = await db.getFirstAsync<{ profile_id: string }>(
@@ -147,7 +148,7 @@ export async function updateWallet(
       // Handle switch default
       if (data.is_default === true) {
         let updateDefaultQuery =
-          "UPDATE wallets SET is_default = 0, sync_status = 'pending_update', updated_at = ? WHERE is_default = 1 AND id != ?";
+          "UPDATE wallets SET is_default = 0, sync_status = CASE WHEN sync_status = 'pending_create' THEN 'pending_create' ELSE 'pending_update' END, updated_at = ? WHERE is_default = 1 AND id != ?";
         const params = [updated_at, id];
 
         if (profileId) {
@@ -184,7 +185,9 @@ export async function updateWallet(
 
       if (fields.length === 0) return;
 
-      fields.push("sync_status = 'pending_update'");
+      fields.push(
+        "sync_status = CASE WHEN sync_status = 'pending_create' THEN 'pending_create' ELSE 'pending_update' END",
+      );
       fields.push("updated_at = ?");
       values.push(updated_at);
       values.push(id);
@@ -245,7 +248,7 @@ export async function fetchTotalBalance(profileId?: string, userEmail?: string):
     const params: any[] = [];
 
     if (profileId && userEmail) {
-      query += " AND (profile_id = ? OR id IN (SELECT wallet_id FROM wallet_members WHERE lower(user_email) = lower(?) AND sync_status != 'pending_delete'))";
+      query += " AND (profile_id = ? OR id IN (SELECT wallet_id FROM wallet_members WHERE lower(user_email) = lower(?) AND status = 'active' AND sync_status != 'pending_delete'))";
       params.push(profileId, userEmail);
     } else if (profileId) {
       query += " AND profile_id = ?";

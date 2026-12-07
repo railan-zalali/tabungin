@@ -35,7 +35,7 @@ exports[`Button matches snapshot for primary variant 1`] = `
     {
       "alignItems": "center",
       "backgroundColor": "#0EAD69",
-      "borderColor": "#0f865355",
+      "borderColor": "#0f7d4d55",
       "borderRadius": 20,
       "borderWidth": 1,
       "elevation": 6,

@@ -241,7 +241,9 @@ export async function pushChanges() {
                     return createPayload;
                 });
 
-                const { error } = await supabase.from(table.tableName).insert(remoteRecords);
+                const { error } = await supabase
+                    .from(table.tableName)
+                    .upsert(remoteRecords, { onConflict: 'id' });
 
                 if (error) {
                     if (shouldSkipRemoteTable(table, error)) {
@@ -286,10 +288,13 @@ export async function pushChanges() {
 
                 if (!data || data.length === 0) {
                     console.warn(
-                        `[Sync] Update ${table.tableName} skipped: remote row tidak ditemukan ` +
-                            `atau diblokir policy RLS (tidak writable oleh sesi ini):`,
+                        `[Sync] Update ${table.tableName} resolved without remote write: remote row tidak ditemukan ` +
+                            `(terhapus di remote) atau diblokir policy RLS:`,
                         row.id,
                     );
+                    // Tandai synced agar baris tidak macet permanen di pending_update;
+                    // pull berikutnya akan menyelaraskan kondisi authoritative server.
+                    successfulUpdates.push(row);
                     continue;
                 }
 

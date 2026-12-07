@@ -17,6 +17,7 @@ import Animated, {
 import { FontFamily, FontSize } from '../../constants/typography';
 import { useTheme } from '../../store/useThemeStore';
 import { BorderRadius } from '../../constants/theme';
+import { useReducedMotion } from '../../motion';
 import { HapticPattern } from '../../utils/hapticPatterns';
 
 type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger';
@@ -61,7 +62,8 @@ export function Button({
 }: ButtonProps) {
     const scale = useSharedValue(1);
     const glowOpacity = useSharedValue(variant === 'primary' ? 1 : 0);
-    const { colors, motion } = useTheme();
+    const { colors, motion, hapticEnabled } = useTheme();
+    const reducedMotion = useReducedMotion();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
 
     const animatedStyle = useAnimatedStyle(() => ({
@@ -74,19 +76,27 @@ export function Button({
     }));
 
     const handlePressIn = useCallback(() => {
+        if (reducedMotion) return;
         scale.value = withSpring(0.97, motion.spring.soft);
         glowOpacity.value = withTiming(0.88, { duration: motion.duration.fast });
-    }, [glowOpacity, motion.duration.fast, motion.spring.soft, scale]);
+    }, [glowOpacity, motion.duration.fast, motion.spring.soft, reducedMotion, scale]);
 
     const handlePressOut = useCallback(() => {
+        if (reducedMotion) {
+            scale.value = 1;
+            glowOpacity.value = variant === 'primary' ? 1 : 0;
+            return;
+        }
         scale.value = withSpring(1, motion.spring.snappy);
         glowOpacity.value = withTiming(variant === 'primary' ? 1 : 0, { duration: motion.duration.normal });
-    }, [glowOpacity, motion.duration.normal, motion.spring.snappy, scale, variant]);
+    }, [glowOpacity, motion.duration.normal, motion.spring.snappy, reducedMotion, scale, variant]);
 
     const handlePress = useCallback(() => {
-        HapticPattern.tap();
+        if (hapticEnabled) {
+            HapticPattern.tap();
+        }
         onPress();
-    }, [onPress]);
+    }, [hapticEnabled, onPress]);
 
     const buttonStyle = [
         styles.base,

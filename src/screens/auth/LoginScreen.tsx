@@ -2,7 +2,6 @@ import { HapticPattern } from '../../utils/hapticPatterns';
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as Haptics from 'expo-haptics';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -21,7 +20,7 @@ const REMEMBER_EMAIL_KEY = '@tabungin_remember_email';
 
 export function LoginScreen() {
     const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-    const { login, authError } = useAuthStore();
+    const { login, authError, clearError } = useAuthStore();
     const { colors } = useTheme();
     const styles = React.useMemo(() => getStyles(colors), [colors]);
     const [email, setEmail] = useState('');
@@ -29,6 +28,10 @@ export function LoginScreen() {
     const [rememberMe, setRememberMe] = useState(false);
     const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
     const [isLoading, setIsLoading] = useState(false);
+
+    useEffect(() => {
+        return () => clearError();
+    }, [clearError]);
 
     useEffect(() => {
         AsyncStorage.getItem(REMEMBER_EMAIL_KEY)
@@ -74,16 +77,19 @@ export function LoginScreen() {
 
     return (
         <AuthScreenLayout
-            eyebrow="Masuk dan ambil alih ritme"
-            title="Dashboard, dompet, dan target aktif siap dilanjutkan."
-            subtitle="Masuk untuk kembali ke command center keuangan harian dengan fokus yang lebih cepat dan rapi."
+            eyebrow="Selamat datang kembali"
+            title="Catatan, dompet, dan targetmu siap dilanjutkan."
+            subtitle="Masuk untuk memantau saldo, transaksi harian, dan progres tabunganmu di satu tempat."
             icon="login-variant"
             footerAction={{
                 label: 'Belum punya akun? Buat akun baru',
-                onPress: () => navigation.navigate('Register'),
+                onPress: () => {
+                    clearError();
+                    navigation.navigate('Register');
+                },
             }}
         >
-            <FormSection title="Masuk ke akun" subtitle="Flow dibuat cepat untuk penggunaan harian di Android, tanpa langkah yang tidak perlu.">
+            <FormSection title="Masuk ke akun" subtitle="Masukkan email dan kata sandi akun Tabungin kamu.">
                 <Input
                     label="Email"
                     value={email}
@@ -124,7 +130,13 @@ export function LoginScreen() {
                         <Text style={styles.checkText}>Ingat email saya</Text>
                     </TouchableOpacity>
 
-                    <TouchableOpacity style={styles.inlineLink} onPress={() => navigation.navigate('ForgotPassword')}>
+                    <TouchableOpacity
+                        style={styles.inlineLink}
+                        onPress={() => {
+                            clearError();
+                            navigation.navigate('ForgotPassword');
+                        }}
+                    >
                         <Text style={styles.inlineLinkText}>Lupa password?</Text>
                     </TouchableOpacity>
                 </View>
